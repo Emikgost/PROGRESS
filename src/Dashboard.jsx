@@ -1507,6 +1507,8 @@ export default function Dashboard(){
   const[career,setCareer]=useState(defCareer);
   const[careerView,setCareerView]=useState("overview"); // overview | tracks | goals
   const[careerTrackId,setCareerTrackId]=useState(null);  // selected track in Tracks view
+  const[masterTrackId,setMasterTrackId]=useState(null);  // selected pipeline in Master Sheet
+  const[masterPickerOpen,setMasterPickerOpen]=useState(false); // pipeline selector dropdown
   const[careerModal,setCareerModal]=useState(null);      // {kind, mode, ...} drives the career editor overlay
   const[careerDraft,setCareerDraft]=useState(null);      // local form draft (cheap edits, stable focus)
   const[careerSearch,setCareerSearch]=useState("");      // filter box for the tracks sheet
@@ -2053,8 +2055,16 @@ export default function Dashboard(){
   /* ═══ CAREER — derived aggregation for the Master Sheet + goal progress (enter data once, everything updates) ═══ */
   // ── Column-aware normalization: find a track's status/date/name columns by TYPE, so labels can be
   //    renamed freely without breaking metrics, and project each record's cells into those roles. ──
-  const trackCols=t=>{const cols=t.columns||[];const status=cols.find(c=>c.type==="status");const dates=cols.filter(c=>c.type==="date");const next=cols.find(c=>c.role==="next")||dates.find(c=>c.role!=="last")||dates[0];const last=cols.find(c=>c.role==="last")||dates.find(c=>c!==next)||null;const name=cols.find(c=>c.type==="text");return{status,next,last,name};};
-  const normRecs=t=>{const m=trackCols(t);return(t.records||[]).map(r=>({id:r.id,status:m.status?(r.cells[m.status.id]||""):"",last:m.last?(r.cells[m.last.id]||""):"",next:m.next?(r.cells[m.next.id]||""):"",name:m.name?(r.cells[m.name.id]||""):"",trackId:t.id,trackName:t.name,trackIcon:t.icon,_rec:r}));};
+  const trackCols=t=>{const cols=t.columns||[];const status=cols.find(c=>c.type==="status");const dates=cols.filter(c=>c.type==="date");const next=cols.find(c=>c.role==="next")||dates.find(c=>c.role!=="last")||dates[0];const last=cols.find(c=>c.role==="last")||dates.find(c=>c!==next)||null;
+    const texts=cols.filter(c=>c.type==="text");const byLabel=re=>texts.find(c=>re.test(c.label||""));
+    const name=byLabel(/\bname\b|contact|person|lead/i)||texts[0];
+    const role=byLabel(/\brole\b|title|position/i)||null;
+    const notes=cols.find(c=>c.type==="text"&&/note/i.test(c.label||""))||null;
+    // Company: a labelled column, else the first text column that isn't the name/role/notes (keeps generic tracks working).
+    let company=byLabel(/company|firm|employer|\borg\b|organi[sz]ation|fund|bank|team|industry|sector/i)||null;
+    if(!company)company=texts.find(c=>c!==name&&c!==role&&c!==notes)||null;
+    return{status,next,last,name,role,company,notes};};
+  const normRecs=t=>{const m=trackCols(t);return(t.records||[]).map(r=>({id:r.id,status:m.status?(r.cells[m.status.id]||""):"",last:m.last?(r.cells[m.last.id]||""):"",next:m.next?(r.cells[m.next.id]||""):"",name:m.name?(r.cells[m.name.id]||""):"",company:m.company?(r.cells[m.company.id]||""):"",role:m.role?(r.cells[m.role.id]||""):"",trackId:t.id,trackName:t.name,trackIcon:t.icon,_rec:r}));};
   // Count a metric across normalized records (used by the Master Sheet and auto-advancing goal milestones).
   const careerMetricCount=(records,metric)=>{
     if(metric==="opportunities")return records.length;
@@ -6121,8 +6131,8 @@ ${body}
             return(<div>
               {/* Objective — open header, not a boxed card */}
               <div style={{marginBottom:16,paddingBottom:12,borderBottom:`1px solid ${C.hairline}`}}>
-                <div style={{fontSize:9,fontWeight:700,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.08em",marginBottom:6}}>Current objective</div>
-                <input value={career.objective} onChange={e=>careerSave(c=>{c.objective=e.target.value;return c;})} placeholder="e.g. Secure a 2027 Private Banking Analyst position" style={{width:"100%",boxSizing:"border-box",background:"transparent",border:"none",outline:"none",color:C.text,fontSize:17,fontFamily:FN.h,fontStyle:"italic",padding:0}}/>
+                <div style={{fontSize:9,fontWeight:700,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.08em",marginBottom:7}}>Current objective</div>
+                <input value={career.objective} onChange={e=>careerSave(c=>{c.objective=e.target.value;return c;})} placeholder="e.g. Secure a 2027 Private Banking Analyst position" style={{width:"100%",boxSizing:"border-box",background:"transparent",border:"none",outline:"none",color:C.text,fontSize:23,lineHeight:1.25,fontFamily:FN.h,fontStyle:"italic",padding:0}}/>
               </div>
               {empty?(
                 <div style={{...card,padding:"28px 20px",textAlign:"center"}}>
@@ -6141,29 +6151,51 @@ ${body}
                     </div>
                   ))}
                 </div>
-                {/* PIPELINE MATRIX — tracks × stages */}
-                <div style={{marginBottom:20}}>
-                  <div style={secLbl}>Pipeline</div>
-                  <div className="hide-scroll" style={{overflowX:"auto",border:`1px solid ${C.hairline}`,borderRadius:12}}>
-                    <div style={{minWidth:142+54*(CAREER_STAGE_COLS.length+1)}}>
-                      <div style={{display:"flex",borderBottom:`1px solid ${C.hairline}`,background:C.surfaceDim}}>
-                        <div style={{...cellName,background:C.surfaceDim,fontWeight:700,color:C.textDim,fontSize:10,textTransform:"uppercase",letterSpacing:"0.04em"}}>Track</div>
-                        {CAREER_STAGE_COLS.map(c=><div key={c.k} style={{...cellNum,color:CAREER_STAGE_COLOR[c.k],fontWeight:800,fontSize:8.5,textTransform:"uppercase",letterSpacing:"0.02em",display:"flex",alignItems:"center",justifyContent:"center"}}>{c.l}</div>)}
-                        <div style={{...cellNum,fontWeight:800,color:C.textDim,fontSize:8.5,textTransform:"uppercase"}}>Total</div>
-                      </div>
-                      {pipeline.map(p=>(<div key={p.id} onClick={()=>{setCareerView("tracks");setCareerTrackId(p.id);}} className="press" style={{display:"flex",borderBottom:`1px solid ${C.hairline}`,cursor:"pointer",background:C.surface}}>
-                        <div style={{...cellName,background:C.surface,color:C.text,fontWeight:600}}><span style={{flexShrink:0}}>{p.icon}</span><span style={{overflow:"hidden",textOverflow:"ellipsis"}}>{p.name}</span></div>
-                        {CAREER_STAGE_COLS.map(c=><div key={c.k} style={{...cellNum,color:p.st[c.k]?C.text:C.textDim,fontWeight:p.st[c.k]?800:400,background:p.st[c.k]?CAREER_STAGE_COLOR[c.k]+"18":"transparent"}}>{p.st[c.k]||"·"}</div>)}
-                        <div style={{...cellNum,fontWeight:800,color:C.accent}}>{p.total}</div>
-                      </div>))}
-                      <div style={{display:"flex",background:C.surfaceDim}}>
-                        <div style={{...cellName,background:C.surfaceDim,fontWeight:800,color:C.textDim,fontSize:10,textTransform:"uppercase"}}>Total</div>
-                        {stageTotals.map(c=><div key={c.k} style={{...cellNum,fontWeight:800,color:c.count?CAREER_STAGE_COLOR[c.k]:C.textDim}}>{c.count||"·"}</div>)}
-                        <div style={{...cellNum,fontWeight:800,color:C.accent}}>{careerStats.opportunities}</div>
+                {/* PIPELINE — contact cards grouped by stage, one track at a time (CRM board) */}
+                {(()=>{
+                  const mt=careerStats.activeTracks.find(t=>t.id===masterTrackId)||careerStats.activeTracks[0];
+                  const recs=mt?normRecs(mt):[];
+                  const byStage={};CAREER_STAGE_COLS.forEach(c=>byStage[c.k]=[]);
+                  recs.forEach(r=>{const g=careerStage(r.status);if(byStage[g])byStage[g].push(r);});
+                  return(<div style={{marginBottom:20}}>
+                    {/* Header: label + top-right pipeline selector */}
+                    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,marginBottom:11}}>
+                      <div style={{...secLbl,marginBottom:0}}>Pipeline</div>
+                      <div style={{position:"relative"}}>
+                        <button onClick={()=>setMasterPickerOpen(o=>!o)} className="press" style={{display:"flex",alignItems:"center",gap:8,background:C.surfaceDim,border:`1px solid ${masterPickerOpen?C.accent:C.hairline}`,borderRadius:10,padding:"8px 12px",cursor:"pointer",color:C.text,fontSize:12.5,fontWeight:700,fontFamily:FN.b,maxWidth:200}}>
+                          <span style={{flexShrink:0}}>{mt.icon}</span>
+                          <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{mt.name}</span>
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={C.textDim} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{flexShrink:0,transform:masterPickerOpen?"rotate(180deg)":"none",transition:"transform 0.2s ease"}}><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        {masterPickerOpen&&<><div onClick={()=>setMasterPickerOpen(false)} style={{position:"fixed",inset:0,zIndex:19}}/>
+                          <div style={{position:"absolute",top:"calc(100% + 6px)",right:0,zIndex:20,minWidth:200,background:C.surface,border:`1px solid ${C.hairline}`,borderRadius:12,boxShadow:C.modalShadow,overflow:"hidden"}}>
+                            {careerStats.activeTracks.map((t,i)=>{const on=t.id===mt.id;return(<button key={t.id} onClick={()=>{setMasterTrackId(t.id);setMasterPickerOpen(false);}} className="press" style={{display:"flex",alignItems:"center",gap:9,width:"100%",textAlign:"left",padding:"11px 13px",background:on?C.accentSoft:"transparent",border:"none",borderTop:i?`1px solid ${C.hairline}`:"none",cursor:"pointer",color:on?C.accent:C.text,fontSize:13,fontWeight:on?800:600,fontFamily:FN.b}}>
+                              <span style={{flexShrink:0}}>{t.icon}</span><span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t.name}</span><span style={{fontSize:11,color:C.textDim,fontFamily:FN.m}}>{t.records.length}</span>
+                            </button>);})}
+                          </div></>}
                       </div>
                     </div>
-                  </div>
-                </div>
+                    {/* Board — stage columns spread across the width; cards scroll in on narrow screens */}
+                    <div className="hide-scroll" style={{display:"flex",gap:10,overflowX:"auto",alignItems:"flex-start",paddingBottom:4}}>
+                      {CAREER_STAGE_COLS.map(col=>{const list=byStage[col.k]||[];const clr=CAREER_STAGE_COLOR[col.k];return(
+                        <div key={col.k} style={{flex:"1 0 152px",minWidth:152,maxWidth:300}}>
+                          <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:9,paddingBottom:7,borderBottom:`2px solid ${clr}`}}>
+                            <span style={{width:7,height:7,borderRadius:"50%",background:clr,flexShrink:0}}/>
+                            <span style={{fontSize:10,fontWeight:800,color:C.text,textTransform:"uppercase",letterSpacing:"0.03em",whiteSpace:"nowrap"}}>{col.l}</span>
+                            <span style={{marginLeft:"auto",fontSize:11,fontWeight:800,fontFamily:FN.m,color:list.length?clr:C.textDim}}>{list.length}</span>
+                          </div>
+                          {list.length===0
+                            ?<div style={{fontSize:11,color:C.textDim,textAlign:"center",padding:"16px 0",opacity:0.55}}>—</div>
+                            :list.map(r=>(<button key={r.id} onClick={()=>setCareerModal({kind:"record",trackId:mt.id,recId:r.id})} className="press" style={{display:"block",width:"100%",textAlign:"left",background:C.surface,border:`1px solid ${C.hairline}`,borderLeft:`3px solid ${clr}`,borderRadius:10,padding:"10px 11px",marginBottom:8,cursor:"pointer"}}>
+                                <div style={{fontSize:13,fontWeight:700,color:C.text,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.name||"Unnamed"}</div>
+                                {r.company&&<div style={{fontSize:11,color:C.textSec,fontWeight:600,marginTop:3,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.company}</div>}
+                                {r.role&&<div style={{fontSize:10,color:C.textDim,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.role}</div>}
+                              </button>))}
+                        </div>);})}
+                    </div>
+                    <div style={{fontSize:10.5,color:C.textDim,marginTop:8,textAlign:"center"}}>Tap a card to open its full detail page · switch pipelines top-right</div>
+                  </div>);
+                })()}
                 {/* FUNNEL graph */}
                 <div style={{marginBottom:20}}>
                   <div style={secLbl}>Funnel</div>
@@ -6248,12 +6280,12 @@ ${body}
                   {sortState&&<button onClick={()=>careerUpdTrack(cur.id,{sort:null})} title="Clear sort" style={{...btnG,padding:"10px 12px",fontSize:11,flexShrink:0}}>Clear sort</button>}
                   <button onClick={()=>careerAddRecord(cur.id)} style={{...btnB,padding:"10px 15px",flexShrink:0}}>+ Add</button>
                 </div>
-                {/* Editable sheet */}
-                <div className="hide-scroll" style={{overflowX:"auto",border:`1px solid ${C.hairline}`,borderRadius:12}}>
+                {/* Editable sheet — scrolls inside its own frame so the header row stays pinned while you scroll down */}
+                <div className="hide-scroll" style={{maxHeight:"70vh",overflow:"auto",border:`1px solid ${C.hairline}`,borderRadius:12}}>
                   <div style={{minWidth:minW}}>
-                    {/* Header row — column names are editable inline */}
-                    <div style={{display:"flex",background:C.surfaceDim,borderBottom:`1px solid ${C.hairline}`}}>
-                      {cols.map((c,ci)=>{const sortedHere=sortState&&sortState.col===c.id;return(<div key={c.id} style={{...cellBox(colW(c),ci===0,C.surfaceDim),zIndex:ci===0?2:1,display:"flex",alignItems:"center"}}>
+                    {/* Header row — column names are editable inline; sticky to the top on vertical scroll */}
+                    <div style={{display:"flex",background:C.surfaceDim,borderBottom:`1px solid ${C.hairline}`,position:"sticky",top:0,zIndex:5}}>
+                      {cols.map((c,ci)=>{const sortedHere=sortState&&sortState.col===c.id;return(<div key={c.id} style={{...cellBox(colW(c),ci===0,C.surfaceDim),zIndex:ci===0?7:6,display:"flex",alignItems:"center"}}>
                         <input className="sheet-cell" value={c.label} onChange={e=>careerUpdColumn(cur.id,c.id,{label:e.target.value})} placeholder="Column" style={{width:"100%",minWidth:0,boxSizing:"border-box",background:"transparent",border:"none",outline:"none",color:C.textDim,fontSize:9.5,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.04em",padding:"9px 6px 9px 9px",fontFamily:FN.b}}/>
                         {c.type==="status"&&<span title="Status column — drives your metrics" style={{fontSize:8,color:C.accent,flexShrink:0}}>●</span>}
                         {c.type==="date"&&<span title="Date column" style={{fontSize:8,color:C.textDim,flexShrink:0}}>◷</span>}
@@ -6265,12 +6297,13 @@ ${body}
                     {/* Rows — colour-coded down the left edge by pipeline stage */}
                     {displayRecs.map(r=>{const statusVal=m.status?(r.cells[m.status.id]||""):"";const sc=careerStatusColor(statusVal);const stageColor=m.status?(CAREER_STAGE_COLOR[careerStage(statusVal)]||C.hairline):C.hairline;const nextVal=m.next?(r.cells[m.next.id]||""):"";const overdue=nextVal&&pd(nextVal).getTime()<todayMid;return(
                       <div key={r.id} style={{display:"flex",borderBottom:`1px solid ${C.hairline}`,background:C.surface}}>
-                        {cols.map((c,ci)=>{const v=r.cells[c.id]||"";return(<div key={c.id} style={{...cellBox(colW(c),ci===0,C.surface),...(ci===0?{borderLeft:`4px solid ${stageColor}`}:{})}}>
+                        {cols.map((c,ci)=>{const v=r.cells[c.id]||"";return(<div key={c.id} style={{...cellBox(colW(c),ci===0,C.surface),...(ci===0?{borderLeft:`4px solid ${stageColor}`,display:"flex",alignItems:"center"}:{})}}>
                           {c.type==="status"
-                            ?<select className="sheet-cell" value={v} onChange={e=>careerUpdCell(cur.id,r.id,c.id,e.target.value)} style={{...inp2,color:sc,fontWeight:700,WebkitAppearance:"none",appearance:"none",cursor:"pointer"}}><option value="">—</option>{(cur.statuses||[]).map(s=><option key={s} value={s} style={{color:C.text}}>{s}</option>)}{v&&!(cur.statuses||[]).includes(v)&&<option value={v}>{v}</option>}</select>
+                            ?<select className="sheet-cell" value={v} onChange={e=>careerUpdCell(cur.id,r.id,c.id,e.target.value)} style={{...inp2,...(ci===0?{flex:1,minWidth:0}:{}),color:sc,fontWeight:700,WebkitAppearance:"none",appearance:"none",cursor:"pointer"}}><option value="">—</option>{(cur.statuses||[]).map(s=><option key={s} value={s} style={{color:C.text}}>{s}</option>)}{v&&!(cur.statuses||[]).includes(v)&&<option value={v}>{v}</option>}</select>
                             :c.type==="date"
-                            ?<input type="date" className="sheet-cell" value={v} onChange={e=>careerUpdCell(cur.id,r.id,c.id,e.target.value)} style={{...inp2,fontFamily:FN.m,fontSize:11,color:c.id===(m.next&&m.next.id)&&overdue?C.red:C.text}}/>
-                            :<input className="sheet-cell" value={v} onChange={e=>careerUpdCell(cur.id,r.id,c.id,e.target.value)} placeholder={ci===0?"Add name…":""} style={{...inp2,fontWeight:ci===0?600:400}}/>}
+                            ?<input type="date" className="sheet-cell" value={v} onChange={e=>careerUpdCell(cur.id,r.id,c.id,e.target.value)} style={{...inp2,...(ci===0?{flex:1,minWidth:0}:{}),fontFamily:FN.m,fontSize:11,color:c.id===(m.next&&m.next.id)&&overdue?C.red:C.text}}/>
+                            :<input className="sheet-cell" value={v} onChange={e=>careerUpdCell(cur.id,r.id,c.id,e.target.value)} placeholder={ci===0?"Add name…":""} style={{...inp2,fontWeight:ci===0?600:400,...(ci===0?{flex:1,minWidth:0}:{})}}/>}
+                          {ci===0&&<button onClick={()=>setCareerModal({kind:"record",trackId:cur.id,recId:r.id})} title="Open detail page" className="press" style={{flexShrink:0,background:"transparent",border:"none",color:C.textDim,cursor:"pointer",padding:"0 7px",display:"flex",alignItems:"center"}}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg></button>}
                         </div>);})}
                         <div style={{width:ADDW,flexShrink:0,borderRight:`1px solid ${C.hairline}`}}/>
                         <button onClick={()=>careerDelRecord(cur.id,r.id)} title="Delete row" style={{width:DELW,flexShrink:0,background:"transparent",border:"none",color:C.textDim,cursor:"pointer",fontSize:13}}>✕</button>
@@ -6281,7 +6314,7 @@ ${body}
                     {!q&&<button onClick={()=>careerAddRecord(cur.id)} style={{display:"flex",alignItems:"center",gap:8,width:"100%",padding:"11px 12px",background:"transparent",border:"none",color:C.accent,fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:FN.b,position:"sticky",left:0}}>+ Add row</button>}
                   </div>
                 </div>
-                <div style={{fontSize:10.5,color:C.textDim,marginTop:8,textAlign:"center",lineHeight:1.5}}>Type into any cell · <b style={{color:C.textSec}}>tap a column name</b> to rename · <b style={{color:C.textSec}}>▲▼</b> to sort · rows are coloured by stage.</div>
+                <div style={{fontSize:10.5,color:C.textDim,marginTop:8,textAlign:"center",lineHeight:1.5}}>Type into any cell · tap <b style={{color:C.textSec}}>›</b> to open a contact's detail page · <b style={{color:C.textSec}}>tap a column name</b> to rename · <b style={{color:C.textSec}}>▲▼</b> to sort.</div>
                 </div>);
               })()}
               {archivedTracks.length>0&&<div style={{marginTop:10,fontSize:11,color:C.textDim,textAlign:"center"}}>{archivedTracks.length} archived track{archivedTracks.length===1?"":"s"} · <span onClick={()=>setCareerModal({kind:"archived"})} style={{color:C.accent,cursor:"pointer",fontWeight:600}}>view</span></div>}
@@ -6332,7 +6365,7 @@ ${body}
         </div>}
 
         {/* ═══ CAREER EDITOR MODAL ═══ */}
-        <Overlay open={!!careerModal} onClose={()=>setCareerModal(null)} title={!careerModal?"":careerModal.kind==="track-new"?"New Track":careerModal.kind==="track-edit"?"Track Settings":careerModal.kind==="archived"?"Archived Tracks":careerModal.kind==="goal"?(careerModal.mode==="edit"?"Edit Career Goal":"New Career Goal"):""}>
+        <Overlay open={!!careerModal} onClose={()=>setCareerModal(null)} wide={!!careerModal&&careerModal.kind==="record"} title={!careerModal?"":careerModal.kind==="track-new"?"New Track":careerModal.kind==="track-edit"?"Track Settings":careerModal.kind==="archived"?"Archived Tracks":careerModal.kind==="record"?"Opportunity":careerModal.kind==="goal"?(careerModal.mode==="edit"?"Edit Career Goal":"New Career Goal"):""}>
           {careerModal&&(()=>{
             const lblMini={fontSize:10,fontWeight:700,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:6};
             const m=careerModal, d=careerDraft;
@@ -6351,7 +6384,66 @@ ${body}
                 <button onClick={()=>careerUpdTrack(t.id,{archived:false})} style={{...btnG,padding:"7px 12px",fontSize:11}}>Restore</button>
               </div>))}
             </div>);
-            // ── Record form ──
+            // ── Opportunity detail page — a dedicated, sectioned workspace for one contact.
+            //    Every field edits the SAME track record, so changes sync straight to Tracks + Master. ──
+            if(m.kind==="record"){
+              const t=career.tracks.find(x=>x.id===m.trackId);
+              const r=t&&(t.records||[]).find(x=>x.id===m.recId);
+              if(!t||!r)return(<div style={{fontSize:13,color:C.textDim,textAlign:"center",padding:"10px 0"}}>This opportunity no longer exists.</div>);
+              const cols=t.columns||[];const mm=trackCols(t);
+              const val=c=>c?(r.cells[c.id]||""):"";
+              const nm=val(mm.name),status=val(mm.status),sclr=CAREER_STAGE_COLOR[careerStage(status)]||C.textDim;
+              const detailCols=cols.filter(c=>c!==mm.name&&c!==mm.status&&c!==mm.notes&&c!==mm.last&&c!==mm.next);
+              const notesVal=mm.notes?val(mm.notes):"";
+              const writeNotes=text=>{if(mm.notes){careerUpdCell(t.id,r.id,mm.notes.id,text);return;}const colId=careerColId();setCareer(c=>({...c,tracks:c.tracks.map(tt=>tt.id!==t.id?tt:{...tt,columns:[...(tt.columns||[]),{id:colId,label:"Notes",type:"text"}],records:tt.records.map(rr=>rr.id!==r.id?rr:{...rr,cells:{...rr.cells,[colId]:text}})})}));};
+              const secL={fontSize:10,fontWeight:800,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:10};
+              const fieldLbl={fontSize:9.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:5};
+              const subline=[val(mm.role),val(mm.company)].filter(Boolean).join(" · ");
+              return(<div>
+                {/* Identity header */}
+                <div style={{marginBottom:18,paddingBottom:14,borderBottom:`1px solid ${C.hairline}`}}>
+                  <div style={{fontSize:9,fontWeight:800,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.08em",marginBottom:7}}>{t.icon} {t.name}</div>
+                  <div style={{fontSize:23,fontWeight:800,color:C.text,fontFamily:FN.h,fontStyle:"italic",lineHeight:1.2}}>{nm||"Unnamed opportunity"}</div>
+                  <div style={{display:"flex",alignItems:"center",gap:9,marginTop:8,flexWrap:"wrap"}}>
+                    {subline&&<span style={{fontSize:12.5,color:C.textSec,fontWeight:600}}>{subline}</span>}
+                    {status&&<span style={{fontSize:10.5,fontWeight:800,color:sclr,background:sclr+"20",borderRadius:20,padding:"3px 11px"}}>{status}</span>}
+                  </div>
+                </div>
+                {/* Pipeline — status + follow-up dates */}
+                <div style={{marginBottom:18}}>
+                  <div style={secL}>Pipeline</div>
+                  {mm.status&&<div style={{marginBottom:12}}>
+                    <div style={fieldLbl}>Status</div>
+                    <select value={status} onChange={e=>careerUpdCell(t.id,r.id,mm.status.id,e.target.value)} style={{...inp,width:"100%",boxSizing:"border-box",appearance:"auto",WebkitAppearance:"menulist",color:sclr,fontWeight:700}}><option value="">—</option>{(t.statuses||[]).map(s=><option key={s} value={s} style={{color:C.text}}>{s}</option>)}{status&&!(t.statuses||[]).includes(status)&&<option value={status}>{status}</option>}</select>
+                  </div>}
+                  <div style={{display:"flex",gap:10}}>
+                    {mm.last&&<div style={{flex:1,minWidth:0}}><div style={fieldLbl}>{mm.last.label||"Last contact"}</div><input type="date" value={val(mm.last)} onChange={e=>careerUpdCell(t.id,r.id,mm.last.id,e.target.value)} style={{...inp,width:"100%",boxSizing:"border-box",fontFamily:FN.m,fontSize:13}}/></div>}
+                    {mm.next&&<div style={{flex:1,minWidth:0}}><div style={fieldLbl}>{mm.next.label||"Next step"}</div><input type="date" value={val(mm.next)} onChange={e=>careerUpdCell(t.id,r.id,mm.next.id,e.target.value)} style={{...inp,width:"100%",boxSizing:"border-box",fontFamily:FN.m,fontSize:13}}/></div>}
+                  </div>
+                </div>
+                {/* Details — every other field, labelled */}
+                {detailCols.length>0&&<div style={{marginBottom:18}}>
+                  <div style={secL}>Details</div>
+                  {detailCols.map(c=>(<div key={c.id} style={{marginBottom:10}}>
+                    <div style={fieldLbl}>{c.label||"Field"}</div>
+                    {c.type==="date"
+                      ?<input type="date" value={val(c)} onChange={e=>careerUpdCell(t.id,r.id,c.id,e.target.value)} style={{...inp,width:"100%",boxSizing:"border-box",fontFamily:FN.m,fontSize:13}}/>
+                      :c.type==="status"
+                      ?<select value={val(c)} onChange={e=>careerUpdCell(t.id,r.id,c.id,e.target.value)} style={{...inp,width:"100%",boxSizing:"border-box",appearance:"auto",WebkitAppearance:"menulist"}}><option value="">—</option>{(t.statuses||[]).map(s=><option key={s} value={s}>{s}</option>)}</select>
+                      :<input value={val(c)} onChange={e=>careerUpdCell(t.id,r.id,c.id,e.target.value)} placeholder="—" style={{...inp,width:"100%",boxSizing:"border-box"}}/>}
+                  </div>))}
+                </div>}
+                {/* Notes — persistent, synced to the sheet */}
+                <div>
+                  <div style={secL}>Notes</div>
+                  <textarea value={notesVal} onChange={e=>writeNotes(e.target.value)} placeholder="How you met, what you discussed, mutual connections, next steps…" rows={6} style={{...inp,width:"100%",boxSizing:"border-box",resize:"vertical",lineHeight:1.55,fontFamily:FN.b,fontSize:14,minHeight:120}}/>
+                </div>
+                <div style={{display:"flex",gap:10,marginTop:18}}>
+                  <button onClick={()=>setCareerModal(null)} className="press" style={{...btnB,flex:1}}>Done</button>
+                  <button onClick={()=>{careerDelRecord(t.id,r.id);setCareerModal(null);}} className="press" style={{...btnG,color:C.red,padding:"11px 18px"}}>Delete</button>
+                </div>
+              </div>);
+            }
             // ── Track settings + live column manager ──
             if(m.kind==="track-edit"&&d){const set=p=>setCareerDraft(v=>({...v,...p}));const t=career.tracks.find(x=>x.id===m.trackId);if(!t)return null;return(<div>
               <div style={lblMini}>Track name</div>
