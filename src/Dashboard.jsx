@@ -1509,6 +1509,13 @@ export default function Dashboard(){
   const[careerTrackId,setCareerTrackId]=useState(null);  // selected track in Tracks view
   const[masterTrackId,setMasterTrackId]=useState(null);  // selected pipeline in Master Sheet
   const[masterPickerOpen,setMasterPickerOpen]=useState(false); // pipeline selector dropdown
+  const[careerExportFor,setCareerExportFor]=useState(null); // trackId whose export menu is open
+  const[careerToast,setCareerToast]=useState("");         // transient confirmation pill
+  const[dragRec,setDragRec]=useState(null);               // {name,company,role,clr,w} floating card while dragging
+  const[dragPos,setDragPos]=useState({x:0,y:0});
+  const[dragHover,setDragHover]=useState(null);           // stage key currently hovered as a drop target
+  const[boardLock,setBoardLock]=useState(false);          // lock board scroll during a drag
+  const dragInfo=useRef(null);const hoverRef=useRef(null);const boardRef=useRef(null);const stageColRefs=useRef({});
   const[careerModal,setCareerModal]=useState(null);      // {kind, mode, ...} drives the career editor overlay
   const[careerDraft,setCareerDraft]=useState(null);      // local form draft (cheap edits, stable focus)
   const[careerSearch,setCareerSearch]=useState("");      // filter box for the tracks sheet
@@ -2119,6 +2126,52 @@ export default function Dashboard(){
   const careerAddRecord=trackId=>{const id=uid();setCareer(c=>({...c,tracks:c.tracks.map(t=>t.id!==trackId?t:{...t,records:[...t.records,{id,cells:{},createdAt:dk(now)}]})}));return id;};
   const careerUpdCell=(trackId,recId,colId,val)=>setCareer(c=>({...c,tracks:c.tracks.map(t=>t.id!==trackId?t:{...t,records:t.records.map(r=>r.id!==recId?r:{...r,cells:{...r.cells,[colId]:val}})})}));
   const careerDelRecord=(trackId,recId)=>setCareer(c=>({...c,tracks:c.tracks.map(t=>t.id!==trackId?t:{...t,records:t.records.filter(r=>r.id!==recId)})}));
+  // Permanently remove a whole track (distinct from Archive, which only hides it).
+  const careerDelTrack=id=>{setCareer(c=>({...c,tracks:c.tracks.filter(t=>t.id!==id)}));setCareerTrackId(p=>p===id?null:p);setMasterTrackId(p=>p===id?null:p);};
+  const toast=msg=>{setCareerToast(msg);setTimeout(()=>setCareerToast(x=>x===msg?"":x),1900);};
+  // ── Export one track ──────────────────────────────────────────────────────────
+  const careerExportCSV=t=>{const cols=t.columns||[];const esc=v=>{v=v==null?"":String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
+    const head=cols.map(c=>esc(c.label||"")).join(",");
+    const rows=(t.records||[]).map(r=>cols.map(c=>esc((r.cells||{})[c.id]||"")).join(","));
+    const csv=[head,...rows].join("\r\n");
+    const blob=new Blob([csv],{type:"text/csv;charset=utf-8;"});const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");a.href=url;a.download=`${(t.name||"track").replace(/[^\w.-]+/g,"_")}_${dk(now)}.csv`;document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(()=>URL.revokeObjectURL(url),1500);
+    toast("CSV downloaded");};
+  // A clean, labelled block per contact — built for pasting straight into Claude to draft outreach.
+  const careerExportText=t=>{const cols=t.columns||[];const recs=t.records||[];
+    const lines=[`TRACK: ${t.name}`];if(career.objective)lines.push(`OBJECTIVE: ${career.objective}`);lines.push(`CONTACTS: ${recs.length}`,"");
+    recs.forEach((r,i)=>{const nameCol=trackCols(t).name;const nm=(nameCol&&(r.cells||{})[nameCol.id])||"(no name)";lines.push(`${i+1}. ${nm}`);
+      cols.forEach(c=>{if(nameCol&&c.id===nameCol.id)return;const v=(r.cells||{})[c.id];if(v!=null&&String(v).trim())lines.push(`   ${c.label}: ${v}`);});lines.push("");});
+    return lines.join("\n");};
+  const careerCopyForClaude=async t=>{const txt=careerExportText(t);let ok=false;try{await navigator.clipboard.writeText(txt);ok=true;}catch(e){try{const ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();ok=document.execCommand("copy");document.body.removeChild(ta);}catch(_){ok=false;}}
+    toast(ok?"Copied — paste into Claude":"Copy failed");};
+  // ── Pipeline drag-and-drop: move a card to a new stage → write a matching status ──
+  const statusForStage=(track,stage)=>{const s=(track.statuses||[]).find(x=>careerStage(x)===stage);if(s)return s;return({new:"Not Contacted",contacted:"Contacted",networking:"Networking",applied:"Applied",interview:"Interviewing",offer:"Offer"}[stage])||"";};
+  const careerSetStage=(track,recId,stage)=>{const sc=trackCols(track).status;if(!sc)return;careerUpdCell(track.id,recId,sc.id,statusForStage(track,stage));};
+  const startCardDrag=(e,r,col,mt)=>{
+    if(e.button!==undefined&&e.button!==0)return;
+    const sx=e.clientX,sy=e.clientY,el=e.currentTarget,rect=el.getBoundingClientRect();
+    dragInfo.current={recId:r.id,trackId:mt.id,fromStage:col.k,sx,sy,active:false,offX:sx-rect.left,offY:sy-rect.top,w:rect.width,card:{name:r.name,company:r.company,role:r.role,clr:CAREER_STAGE_COLOR[col.k]}};
+    const timer=setTimeout(()=>{const di=dragInfo.current;if(!di)return;di.active=true;
+      const rects={};CAREER_STAGE_COLS.forEach(c=>{const ce=stageColRefs.current[c.k];if(ce)rects[c.k]=ce.getBoundingClientRect();});di.rects=rects;
+      setDragRec({...di.card,w:di.w});setDragPos({x:di.sx,y:di.sy});setBoardLock(true);
+      try{document.body.style.overflow="hidden";}catch(_){}try{navigator.vibrate&&navigator.vibrate(12);}catch(_){}
+    },230);
+    const move=ev=>{const di=dragInfo.current;if(!di)return;
+      if(!di.active){if(Math.hypot(ev.clientX-di.sx,ev.clientY-di.sy)>12){clearTimeout(timer);cleanup();}return;}
+      ev.preventDefault();setDragPos({x:ev.clientX,y:ev.clientY});
+      let hov=null;for(const k in di.rects){const rc=di.rects[k];if(ev.clientX>=rc.left&&ev.clientX<=rc.right&&ev.clientY>=rc.top-60){hov=k;break;}}
+      hoverRef.current=hov;setDragHover(hov);
+      const sc=boardRef.current;if(sc){const br=sc.getBoundingClientRect();if(ev.clientX>br.right-42)sc.scrollLeft+=16;else if(ev.clientX<br.left+42)sc.scrollLeft-=16;}};
+    const cleanup=()=>{clearTimeout(timer);window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",up);window.removeEventListener("pointercancel",up);
+      const di=dragInfo.current;dragInfo.current=null;try{document.body.style.overflow="";}catch(_){}
+      if(di&&di.active){const tgt=hoverRef.current;if(tgt&&tgt!==di.fromStage){const tk=career.tracks.find(x=>x.id===di.trackId);if(tk){careerSetStage(tk,di.recId,tgt);toast("Moved to "+(CAREER_STAGE_COLS.find(c=>c.k===tgt)||{}).l);}}}
+      hoverRef.current=null;setDragHover(null);setDragRec(null);setBoardLock(false);};
+    const up=()=>{const di=dragInfo.current;
+      if(di&&!di.active){clearTimeout(timer);window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",up);window.removeEventListener("pointercancel",up);dragInfo.current=null;setCareerModal({kind:"record",trackId:di.trackId,recId:di.recId});return;}
+      cleanup();};
+    window.addEventListener("pointermove",move,{passive:false});window.addEventListener("pointerup",up);window.addEventListener("pointercancel",up);
+  };
   // ── Column (field) mutations — rename / add / remove / reorder / retype, fully fluid per track ──
   const careerAddColumn=(trackId,col)=>setCareer(c=>({...c,tracks:c.tracks.map(t=>t.id!==trackId?t:{...t,columns:[...(t.columns||[]),{id:careerColId(),label:(col&&col.label)||"New column",type:(col&&col.type)||"text"}]})}));
   const careerUpdColumn=(trackId,colId,patch)=>setCareer(c=>({...c,tracks:c.tracks.map(t=>t.id!==trackId?t:{...t,columns:t.columns.map(col=>col.id!==colId?col:{...col,...patch})})}));
@@ -6175,25 +6228,26 @@ ${body}
                           </div></>}
                       </div>
                     </div>
-                    {/* Board — stage columns spread across the width; cards scroll in on narrow screens */}
-                    <div className="hide-scroll" style={{display:"flex",gap:10,overflowX:"auto",alignItems:"flex-start",paddingBottom:4}}>
-                      {CAREER_STAGE_COLS.map(col=>{const list=byStage[col.k]||[];const clr=CAREER_STAGE_COLOR[col.k];return(
-                        <div key={col.k} style={{flex:"1 0 152px",minWidth:152,maxWidth:300}}>
+                    {/* Board — stage columns spread across the width; cards scroll in on narrow screens.
+                        Press-and-hold a card to drag it to another stage (drops rewrite the contact's status). */}
+                    <div ref={boardRef} className="hide-scroll" style={{display:"flex",gap:10,overflowX:"auto",alignItems:"flex-start",paddingBottom:4,touchAction:boardLock?"none":"auto"}}>
+                      {CAREER_STAGE_COLS.map(col=>{const list=byStage[col.k]||[];const clr=CAREER_STAGE_COLOR[col.k];const isTarget=dragRec&&dragHover===col.k;const isSource=dragRec&&dragInfo.current&&dragInfo.current.fromStage===col.k;return(
+                        <div key={col.k} ref={el=>stageColRefs.current[col.k]=el} style={{flex:"1 0 152px",minWidth:152,maxWidth:300,borderRadius:12,padding:isTarget?"6px":0,margin:isTarget?"-6px":0,background:isTarget?clr+"14":"transparent",outline:isTarget?`2px dashed ${clr}`:"none",transition:"background 0.15s ease"}}>
                           <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:9,paddingBottom:7,borderBottom:`2px solid ${clr}`}}>
                             <span style={{width:7,height:7,borderRadius:"50%",background:clr,flexShrink:0}}/>
                             <span style={{fontSize:10,fontWeight:800,color:C.text,textTransform:"uppercase",letterSpacing:"0.03em",whiteSpace:"nowrap"}}>{col.l}</span>
                             <span style={{marginLeft:"auto",fontSize:11,fontWeight:800,fontFamily:FN.m,color:list.length?clr:C.textDim}}>{list.length}</span>
                           </div>
                           {list.length===0
-                            ?<div style={{fontSize:11,color:C.textDim,textAlign:"center",padding:"16px 0",opacity:0.55}}>—</div>
-                            :list.map(r=>(<button key={r.id} onClick={()=>setCareerModal({kind:"record",trackId:mt.id,recId:r.id})} className="press" style={{display:"block",width:"100%",textAlign:"left",background:C.surface,border:`1px solid ${C.hairline}`,borderLeft:`3px solid ${clr}`,borderRadius:10,padding:"10px 11px",marginBottom:8,cursor:"pointer"}}>
+                            ?<div style={{fontSize:11,color:C.textDim,textAlign:"center",padding:"16px 0",opacity:isTarget?0.9:0.55}}>{isTarget?"Drop here":"—"}</div>
+                            :list.map(r=>{const dragging=dragRec&&dragInfo.current&&dragInfo.current.recId===r.id;return(<div key={r.id} onPointerDown={e=>startCardDrag(e,r,col,mt)} className="press" style={{display:"block",width:"100%",textAlign:"left",background:C.surface,border:`1px solid ${C.hairline}`,borderLeft:`3px solid ${clr}`,borderRadius:10,padding:"10px 11px",marginBottom:8,cursor:"grab",opacity:dragging?0.35:1,userSelect:"none",touchAction:"pan-y"}}>
                                 <div style={{fontSize:13,fontWeight:700,color:C.text,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.name||"Unnamed"}</div>
                                 {r.company&&<div style={{fontSize:11,color:C.textSec,fontWeight:600,marginTop:3,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.company}</div>}
                                 {r.role&&<div style={{fontSize:10,color:C.textDim,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.role}</div>}
-                              </button>))}
+                              </div>);})}
                         </div>);})}
                     </div>
-                    <div style={{fontSize:10.5,color:C.textDim,marginTop:8,textAlign:"center"}}>Tap a card to open its full detail page · switch pipelines top-right</div>
+                    <div style={{fontSize:10.5,color:C.textDim,marginTop:8,textAlign:"center"}}>Tap a card to open it · <b style={{color:C.textSec}}>press &amp; hold to drag</b> between stages · switch pipelines top-right</div>
                   </div>);
                 })()}
                 {/* FUNNEL graph */}
@@ -6268,7 +6322,23 @@ ${body}
                     <div style={{fontSize:16,fontWeight:800,color:C.text,display:"flex",alignItems:"center",gap:8}}><span>{cur.icon}</span>{cur.name}</div>
                     <div style={{fontSize:11,color:C.textDim,marginTop:2}}>{cur.records.length} {cur.records.length===1?"row":"rows"} · {cols.length} columns</div>
                   </div>
-                  <button onClick={()=>setCareerModal({kind:"track-edit",trackId:cur.id})} title="Columns & settings" style={{background:C.surfaceDim,border:`1px solid ${C.hairline}`,borderRadius:10,width:38,height:38,cursor:"pointer",color:C.textSec,display:"flex",alignItems:"center",justifyContent:"center"}}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+                  {/* Export this track */}
+                  <div style={{position:"relative",flexShrink:0}}>
+                    <button onClick={()=>setCareerExportFor(careerExportFor===cur.id?null:cur.id)} title="Export this track" style={{background:careerExportFor===cur.id?C.accentSoft:C.surfaceDim,border:`1px solid ${careerExportFor===cur.id?C.accent:C.hairline}`,borderRadius:10,width:38,height:38,cursor:"pointer",color:careerExportFor===cur.id?C.accent:C.textSec,display:"flex",alignItems:"center",justifyContent:"center"}}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
+                    {careerExportFor===cur.id&&<><div onClick={()=>setCareerExportFor(null)} style={{position:"fixed",inset:0,zIndex:19}}/>
+                      <div style={{position:"absolute",top:"calc(100% + 6px)",right:0,zIndex:20,width:236,background:C.surface,border:`1px solid ${C.hairline}`,borderRadius:13,boxShadow:C.modalShadow,overflow:"hidden"}}>
+                        <div style={{padding:"11px 13px 8px",fontSize:9,fontWeight:800,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.06em"}}>Export {cur.name}</div>
+                        <button onClick={()=>{careerCopyForClaude(cur);setCareerExportFor(null);}} className="press" style={{display:"flex",alignItems:"flex-start",gap:10,width:"100%",textAlign:"left",padding:"11px 13px",background:"transparent",border:"none",borderTop:`1px solid ${C.hairline}`,cursor:"pointer"}}>
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={C.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{marginTop:1,flexShrink:0}}><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                          <span><span style={{display:"block",fontSize:13,fontWeight:700,color:C.text}}>Copy for Claude</span><span style={{display:"block",fontSize:10.5,color:C.textDim,marginTop:1}}>Labelled text to paste for drafting emails</span></span>
+                        </button>
+                        <button onClick={()=>{careerExportCSV(cur);setCareerExportFor(null);}} className="press" style={{display:"flex",alignItems:"flex-start",gap:10,width:"100%",textAlign:"left",padding:"11px 13px",background:"transparent",border:"none",borderTop:`1px solid ${C.hairline}`,cursor:"pointer"}}>
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={C.textSec} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{marginTop:1,flexShrink:0}}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                          <span><span style={{display:"block",fontSize:13,fontWeight:700,color:C.text}}>Download CSV</span><span style={{display:"block",fontSize:10.5,color:C.textDim,marginTop:1}}>Opens in Excel or Google Sheets</span></span>
+                        </button>
+                      </div></>}
+                  </div>
+                  <button onClick={()=>setCareerModal({kind:"track-edit",trackId:cur.id})} title="Columns & settings" style={{flexShrink:0,background:C.surfaceDim,border:`1px solid ${C.hairline}`,borderRadius:10,width:38,height:38,cursor:"pointer",color:C.textSec,display:"flex",alignItems:"center",justifyContent:"center"}}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
                 </div>
                 {/* Search + quick add */}
                 <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}>
@@ -6465,7 +6535,11 @@ ${body}
               {d.statuses.map((s,i)=>(<div key={i} style={{display:"flex",gap:8,marginBottom:7,alignItems:"center"}}><span style={{width:10,height:10,borderRadius:"50%",background:careerStatusColor(s),flexShrink:0}}/><input value={s} onChange={e=>set({statuses:d.statuses.map((x,j)=>j===i?e.target.value:x)})} style={{...inp,flex:1}}/><button onClick={()=>set({statuses:d.statuses.filter((_,j)=>j!==i)})} style={{...btnG,padding:"0 14px",color:C.red}}>✕</button></div>))}
               <button onClick={()=>set({statuses:[...d.statuses,""]})} style={{...btnG,width:"100%",fontSize:11,marginBottom:18}}>+ Add status</button>
               <button onClick={()=>{careerUpdTrack(m.trackId,{name:d.name,icon:d.icon,statuses:d.statuses.filter(x=>x.trim())});setCareerModal(null);}} style={{...btnB,width:"100%"}}>Done</button>
-              <button onClick={()=>{careerUpdTrack(m.trackId,{archived:true});setCareerModal(null);}} style={{...btnG,width:"100%",marginTop:8}}>Archive track</button>
+              <div style={{display:"flex",gap:8,marginTop:8}}>
+                <button onClick={()=>{careerUpdTrack(m.trackId,{archived:true});setCareerModal(null);}} style={{...btnG,flex:1}}>Archive</button>
+                <button onClick={()=>{if(d.confirmDel){careerDelTrack(m.trackId);setCareerModal(null);}else set({confirmDel:true});}} style={{...btnG,flex:1,color:C.red,borderColor:d.confirmDel?C.red:C.hairline,background:d.confirmDel?C.red+"14":C.surfaceHi,fontWeight:d.confirmDel?800:600}}>{d.confirmDel?"Tap to confirm delete":"Delete"}</button>
+              </div>
+              {d.confirmDel&&<div style={{fontSize:10.5,color:C.textDim,textAlign:"center",marginTop:7}}>Permanently removes this track and all {(career.tracks.find(x=>x.id===m.trackId)||{}).records?.length||0} contacts. Archive instead to just hide it.</div>}
             </div>);}
             // ── Career goal form ──
             if(m.kind==="goal"&&d){const set=p=>setCareerDraft(v=>({...v,...p}));const setMs=(i,p)=>set({milestones:d.milestones.map((x,j)=>j===i?{...x,...p}:x)});return(<div>
@@ -6491,6 +6565,17 @@ ${body}
             return null;
           })()}
         </Overlay>
+
+        {/* Transient confirmation pill (export / drag) */}
+        {careerToast&&<div style={{position:"fixed",left:"50%",bottom:96,transform:"translateX(-50%)",zIndex:400,background:C.text,color:C.bg,fontSize:12.5,fontWeight:700,fontFamily:FN.b,padding:"10px 18px",borderRadius:999,boxShadow:"0 8px 24px rgba(0,0,0,0.3)",pointerEvents:"none",animation:"slideUp 0.2s ease",maxWidth:"86vw",textAlign:"center"}}>{careerToast}</div>}
+        {/* Floating card that follows the finger while dragging between pipeline stages */}
+        {dragRec&&<div style={{position:"fixed",inset:0,zIndex:300,touchAction:"none",cursor:"grabbing"}}>
+          <div style={{position:"absolute",left:dragPos.x-((dragInfo.current&&dragInfo.current.offX)||20),top:dragPos.y-((dragInfo.current&&dragInfo.current.offY)||18),width:dragRec.w||170,background:C.surface,border:`1px solid ${C.hairline}`,borderLeft:`3px solid ${dragRec.clr}`,borderRadius:10,padding:"10px 11px",boxShadow:"0 16px 38px rgba(0,0,0,0.5)",transform:"scale(1.05) rotate(-1.5deg)",pointerEvents:"none"}}>
+            <div style={{fontSize:13,fontWeight:700,color:C.text,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{dragRec.name||"Unnamed"}</div>
+            {dragRec.company&&<div style={{fontSize:11,color:C.textSec,fontWeight:600,marginTop:3,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{dragRec.company}</div>}
+            {dragRec.role&&<div style={{fontSize:10,color:C.textDim,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{dragRec.role}</div>}
+          </div>
+        </div>}
 
         {tab==="diet"&&<div className="tab-content">
           {/* ═══ DIET HEADER ═══ */}
