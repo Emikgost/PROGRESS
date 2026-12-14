@@ -352,224 +352,10 @@ const CARDIO_SPLIT_KEYS=["running","cardio","run"];
 const isCardioSplit=(key)=>CARDIO_SPLIT_KEYS.includes((key||"").toLowerCase());
 const SPLIT_DEFAULTS={upper:"#0A84FF",lower:"#32D583",pull:"#FF9F0A",push:"#FF453A",legs:"#AF52DE"};
 /* ═══ HEALTH ═══ */
-const MACRO={calories:{label:"Calories",unit:"kcal",color:"#F59E0B"},protein:{label:"Protein",unit:"g",color:"#EF4444"},carbs:{label:"Carbs",unit:"g",color:"#3B82F6"},fat:{label:"Fat",unit:"g",color:"#A855F7"},water:{label:"Water",unit:"oz",color:"#06B6D4"}};
 // Distinct palette for per-exercise strength lines
 const EX_PALETTE=["#32D583","#0A84FF","#FF9F0A","#AF52DE","#32ADE6","#FF453A","#FFD60A","#FF2D55","#64D2FF","#BF5AF2","#30D158","#5E5CE6"];
-const defDietGoals={calories:2200,protein:160,carbs:250,fat:70,water:64,cupOz:8};
 // A workout draft counts as "actively being logged" when it has at least one non-zero set / cardio value entered.
 const wkHasUnsaved=ws=>!!(ws&&ws.exercises&&ws.exercises.some(ex=>ex&&(ex.kind==="cardio"?((+ex.distance>0)||(+ex.timeMin>0)):(ex.sets||[]).some(s=>(+s.w>0)||(+s.r>0)))));
-/* ═══════════════════════ DIET v2 — nutrition tracking system ═══════════════════════ */
-/* Stable internal nutrient registry. ALL calculations key off these ids, never display names.
-   Each nutrient: id, name, short badge text, standardized unit, group index, color, display decimals. */
-const NUT_GROUPS=["Calories & Macros","Fats","Sugars & Fiber","Minerals","Vitamins","Other Nutrients"];
-const NUTRIENTS=[
-  {id:"calories",name:"Calories",short:"Cal",unit:"kcal",group:0,color:"#FF453A",dec:0},
-  {id:"protein",name:"Protein",short:"Pro",unit:"g",group:0,color:"#FF9F0A",dec:1},
-  {id:"carbs",name:"Carbs",short:"Carb",unit:"g",group:0,color:"#0A84FF",dec:1},
-  {id:"fat",name:"Total Fat",short:"Fat",unit:"g",group:0,color:"#32D583",dec:1},
-  {id:"satfat",name:"Saturated Fat",short:"Sat",unit:"g",group:1,color:"#F6C45A",dec:1},
-  {id:"transfat",name:"Trans Fat",short:"Tr",unit:"g",group:1,color:"#F6C45A",dec:1},
-  {id:"monofat",name:"Monounsaturated Fat",short:"Mono",unit:"g",group:1,color:"#F6C45A",dec:1},
-  {id:"polyfat",name:"Polyunsaturated Fat",short:"Poly",unit:"g",group:1,color:"#F6C45A",dec:1},
-  {id:"cholesterol",name:"Cholesterol",short:"Chol",unit:"mg",group:1,color:"#F6C45A",dec:0},
-  {id:"fiber",name:"Fiber",short:"Fib",unit:"g",group:2,color:"#C77DFF",dec:1},
-  {id:"sugar",name:"Total Sugar",short:"Sug",unit:"g",group:2,color:"#C77DFF",dec:1},
-  {id:"addedsugar",name:"Added Sugar",short:"+Sug",unit:"g",group:2,color:"#C77DFF",dec:1},
-  {id:"sodium",name:"Sodium",short:"Na",unit:"mg",group:3,color:"#32ADE6",dec:0},
-  {id:"potassium",name:"Potassium",short:"K",unit:"mg",group:3,color:"#32ADE6",dec:0},
-  {id:"calcium",name:"Calcium",short:"Ca",unit:"mg",group:3,color:"#32ADE6",dec:0},
-  {id:"iron",name:"Iron",short:"Fe",unit:"mg",group:3,color:"#32ADE6",dec:1},
-  {id:"magnesium",name:"Magnesium",short:"Mg",unit:"mg",group:3,color:"#32ADE6",dec:0},
-  {id:"zinc",name:"Zinc",short:"Zn",unit:"mg",group:3,color:"#32ADE6",dec:1},
-  {id:"phosphorus",name:"Phosphorus",short:"P",unit:"mg",group:3,color:"#32ADE6",dec:0},
-  {id:"selenium",name:"Selenium",short:"Se",unit:"mcg",group:3,color:"#32ADE6",dec:0},
-  {id:"copper",name:"Copper",short:"Cu",unit:"mg",group:3,color:"#32ADE6",dec:1},
-  {id:"manganese",name:"Manganese",short:"Mn",unit:"mg",group:3,color:"#32ADE6",dec:1},
-  {id:"iodine",name:"Iodine",short:"I",unit:"mcg",group:3,color:"#32ADE6",dec:0},
-  {id:"vita",name:"Vitamin A",short:"A",unit:"mcg",group:4,color:"#7C6CF0",dec:0},
-  {id:"vitb1",name:"Vitamin B1",short:"B1",unit:"mg",group:4,color:"#7C6CF0",dec:1},
-  {id:"vitb2",name:"Vitamin B2",short:"B2",unit:"mg",group:4,color:"#7C6CF0",dec:1},
-  {id:"vitb3",name:"Vitamin B3",short:"B3",unit:"mg",group:4,color:"#7C6CF0",dec:1},
-  {id:"vitb5",name:"Vitamin B5",short:"B5",unit:"mg",group:4,color:"#7C6CF0",dec:1},
-  {id:"vitb6",name:"Vitamin B6",short:"B6",unit:"mg",group:4,color:"#7C6CF0",dec:1},
-  {id:"vitb7",name:"Vitamin B7",short:"B7",unit:"mcg",group:4,color:"#7C6CF0",dec:0},
-  {id:"vitb9",name:"Vitamin B9",short:"B9",unit:"mcg",group:4,color:"#7C6CF0",dec:0},
-  {id:"vitb12",name:"Vitamin B12",short:"B12",unit:"mcg",group:4,color:"#7C6CF0",dec:1},
-  {id:"vitc",name:"Vitamin C",short:"C",unit:"mg",group:4,color:"#7C6CF0",dec:0},
-  {id:"vitd",name:"Vitamin D",short:"D",unit:"mcg",group:4,color:"#7C6CF0",dec:1},
-  {id:"vite",name:"Vitamin E",short:"E",unit:"mg",group:4,color:"#7C6CF0",dec:1},
-  {id:"vitk",name:"Vitamin K",short:"K",unit:"mcg",group:4,color:"#7C6CF0",dec:0},
-  {id:"choline",name:"Choline",short:"Chl",unit:"mg",group:5,color:"#5AC8B0",dec:0},
-  {id:"water",name:"Water",short:"H₂O",unit:"ml",group:5,color:"#32ADE6",dec:0},
-  {id:"caffeine",name:"Caffeine",short:"Caf",unit:"mg",group:5,color:"#5AC8B0",dec:0},
-  {id:"alcohol",name:"Alcohol",short:"Alc",unit:"g",group:5,color:"#5AC8B0",dec:1},
-  {id:"omega3",name:"Omega-3",short:"ω3",unit:"g",group:5,color:"#5AC8B0",dec:2},
-  {id:"omega6",name:"Omega-6",short:"ω6",unit:"g",group:5,color:"#5AC8B0",dec:2},
-];
-const NUT_BY_ID=Object.fromEntries(NUTRIENTS.map(n=>[n.id,n]));
-const DIET_MEALS=[{k:"breakfast",l:"Breakfast"},{k:"lunch",l:"Lunch"},{k:"dinner",l:"Dinner"},{k:"snacks",l:"Snacks"}];
-const DIET_DEFAULT_DASH=["calories","protein","carbs","fat","fiber","sodium"];
-const defDietTargets={calories:2200,protein:160,carbs:250,fat:70,fiber:30,sodium:2300,sugar:50,water:2500,potassium:3500,satfat:20};
-const DIET_RANGES=[{w:1,l:"1W"},{w:2,l:"2W"},{w:4,l:"4W"},{w:10,l:"10W"},{w:26,l:"26W"},{w:52,l:"52W"}];
-// Format a nutrient value for display using its decimals. Returns "" for null/undefined (NOT provided → distinct from 0).
-const nutFmt=(id,v)=>{if(v===null||v===undefined||v==="")return"";const n=NUT_BY_ID[id];const d=n?n.dec:0;const m=Math.pow(10,d);const r=Math.round((+v||0)*m)/m;return d>0?(+r).toLocaleString(undefined,{maximumFractionDigits:d}):Math.round(r).toLocaleString();};
-const nutUnit=id=>NUT_BY_ID[id]?NUT_BY_ID[id].unit:"";
-const nutName=id=>NUT_BY_ID[id]?NUT_BY_ID[id].name:id;
-const nutColor=id=>NUT_BY_ID[id]?NUT_BY_ID[id].color:"#32D583";
-// Resolve any library item (food OR recipe) into a flat per-serving form:
-// {id,kind,name,brand,servingGrams,servingLabel,nutr:{id:perServingValue}}. Recipes compute from raw ingredients.
-function resolveFood(item,lib){
-  if(!item)return null;
-  if(item.kind==="recipe"){
-    const servings=Math.max(1,+item.servings||1);
-    const byId={};(lib||[]).forEach(f=>{byId[f.id]=f;});
-    let rawGrams=0;const tot={};
-    (item.ingredients||[]).forEach(ing=>{
-      const f=byId[ing.foodId];if(!f||f.kind==="recipe")return; // ingredients are simple foods only (no double-count)
-      const g=+ing.grams||0;if(g<=0)return;rawGrams+=g;
-      const sg=+((f.serving||{}).grams)||0;if(sg<=0)return;
-      Object.keys(f.nutr||{}).forEach(k=>{const pv=f.nutr[k];if(pv===null||pv===undefined)return;tot[k]=(tot[k]||0)+pv/sg*g;});
-    });
-    const denom=(+item.cookedWeight>0)?+item.cookedWeight:rawGrams; // cooked weight sets serving proportions; nutrients come from raw
-    const servingGrams=servings>0?denom/servings:0;
-    const nutr={};Object.keys(tot).forEach(k=>{nutr[k]=Math.round(tot[k]/servings*1000)/1000;});
-    return{id:item.id,kind:"recipe",name:item.name,brand:item.brand||"",servingGrams:Math.round(servingGrams*10)/10,servingLabel:item.servingLabel||"serving",nutr,illo:item.illo};
-  }
-  return{id:item.id,kind:"food",name:item.name,brand:item.brand||"",servingGrams:+((item.serving||{}).grams)||0,servingLabel:(item.serving||{}).label||"serving",nutr:item.nutr||{},illo:item.illo};
-}
-// Seed library — a handful of real foods + drinks so search/library/analytics aren't empty on first run.
-const DIET_SEED_FOODS=[
-  {id:"seed_chicken",kind:"food",name:"Chicken Breast (Skinless)",brand:"",category:"food",serving:{label:"80 g",grams:80},nutr:{calories:115,protein:22,carbs:0,fat:3,satfat:0.9,cholesterol:62,sodium:45,potassium:220,phosphorus:140},seeded:true},
-  {id:"seed_rice",kind:"food",name:"White Rice (cooked)",brand:"",category:"food",serving:{label:"1 cup",grams:158},nutr:{calories:205,protein:4,carbs:45,fat:0.4,fiber:0.6,sodium:2,magnesium:19},seeded:true},
-  {id:"seed_eggs",kind:"food",name:"Eggs (2 large)",brand:"",category:"food",serving:{label:"2 large",grams:100},nutr:{calories:143,protein:13,carbs:0.7,fat:10,satfat:3.1,cholesterol:372,choline:294,vitd:2,vitb12:0.9,sodium:142},seeded:true},
-  {id:"seed_yogurt",kind:"food",name:"Greek Yogurt (plain, nonfat)",brand:"",category:"food",serving:{label:"170 g",grams:170},nutr:{calories:100,protein:17,carbs:6,fat:0.7,sugar:6,calcium:187,potassium:240},seeded:true},
-  {id:"seed_banana",kind:"food",name:"Banana",brand:"",category:"food",serving:{label:"1 medium",grams:118},nutr:{calories:105,protein:1.3,carbs:27,fat:0.4,fiber:3.1,sugar:14,potassium:422,vitb6:0.4,vitc:10},seeded:true},
-  {id:"seed_almonds",kind:"food",name:"Almonds",brand:"",category:"food",serving:{label:"1 oz (28 g)",grams:28},nutr:{calories:164,protein:6,carbs:6,fat:14,satfat:1.1,monofat:8.6,fiber:3.5,magnesium:76,vite:7.3,calcium:76},seeded:true},
-  {id:"seed_oats",kind:"food",name:"Oats (dry)",brand:"",category:"food",serving:{label:"40 g",grams:40},nutr:{calories:150,protein:5,carbs:27,fat:3,fiber:4,iron:1.8,magnesium:56,zinc:1.5},seeded:true},
-  {id:"seed_oliveoil",kind:"food",name:"Olive Oil",brand:"",category:"food",serving:{label:"1 tbsp",grams:14},nutr:{calories:119,protein:0,carbs:0,fat:14,satfat:1.9,monofat:10,polyfat:1.4,vitk:8.1,vite:1.9},seeded:true},
-  {id:"seed_salmon",kind:"food",name:"Salmon (Atlantic)",brand:"",category:"food",serving:{label:"100 g",grams:100},nutr:{calories:208,protein:20,carbs:0,fat:13,satfat:3.1,omega3:2.3,cholesterol:55,vitd:11,vitb12:3.2,potassium:363},seeded:true},
-  {id:"seed_broccoli",kind:"food",name:"Broccoli (cooked)",brand:"",category:"food",serving:{label:"1 cup",grams:156},nutr:{calories:55,protein:4,carbs:11,fat:0.6,fiber:5,vitc:101,vitk:220,calcium:62,potassium:457,vitb9:168},seeded:true},
-  {id:"seed_water",kind:"food",name:"Water (16 oz)",brand:"",category:"drink",serving:{label:"16 fl oz",grams:473},nutr:{calories:0,water:473},seeded:true},
-  {id:"seed_coffee",kind:"food",name:"Black Coffee",brand:"",category:"drink",serving:{label:"1 cup",grams:237},nutr:{calories:2,caffeine:95,water:237,potassium:116},seeded:true},
-  {id:"seed_oj",kind:"food",name:"Orange Juice",brand:"",category:"drink",serving:{label:"1 cup",grams:248},nutr:{calories:112,protein:1.7,carbs:26,fat:0.5,sugar:21,vitc:124,water:218,potassium:496},seeded:true},
-];
-/* ═══════════ DIET v2 — food illustrations, matcher & label parser ═══════════ */
-// Custom flat 2D illustrations drawn specifically for PROGRESS. Each is (size)=>JSX on a 48×48 grid.
-const ILLO={
-  water:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#D6F0FA"/><path d="M17 15h14l-1.6 18a2 2 0 0 1-2 1.8h-6.8a2 2 0 0 1-2-1.8Z" fill="#fff"/><path d="M16.4 24.5h15.2l-1 11a2 2 0 0 1-2 1.8h-6.8a2 2 0 0 1-2-1.8Z" fill="#32ADE6"/></svg>),
-  coffee:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#E7D7C6"/><path d="M15 19h16v9a7 7 0 0 1-7 7h-2a7 7 0 0 1-7-7Z" fill="#fff"/><path d="M15 19h16v3a7 7 0 0 1-7 7h-2a7 7 0 0 1-7-7Z" fill="#8A5A33"/><path d="M31 21h2.5a3 3 0 0 1 0 6H31" fill="none" stroke="#fff" strokeWidth="2.4"/><path d="M20 11c-1 1.6-1 3 0 4.5M25 11c-1 1.6-1 3 0 4.5" stroke="#B08968" strokeWidth="1.8" fill="none" strokeLinecap="round"/></svg>),
-  drink:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#FBD9E7"/><path d="M17 17h14l-1.4 16a2 2 0 0 1-2 1.8h-7.2a2 2 0 0 1-2-1.8Z" fill="#fff"/><path d="M17.5 22h13l-1 11a2 2 0 0 1-2 1.8h-7a2 2 0 0 1-2-1.8Z" fill="#FF6FA5"/><path d="M27 9l-3 8" stroke="#FF6FA5" strokeWidth="2.2" strokeLinecap="round"/></svg>),
-  smoothie:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#E9DCF8"/><path d="M17 20h14l-1.4 13a2 2 0 0 1-2 1.8h-7.2a2 2 0 0 1-2-1.8Z" fill="#fff"/><path d="M17.4 24h13.2l-1 9a2 2 0 0 1-2 1.8h-7.2a2 2 0 0 1-2-1.8Z" fill="#AF7BE8"/><path d="M17.5 20c2-3 11-3 13 0Z" fill="#C9A9F0"/><path d="M28 10l-3 10" stroke="#8E5BD0" strokeWidth="2.2" strokeLinecap="round"/></svg>),
-  eggs:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#FDEFC2"/><path d="M15 27c-2-7 4-12 9-11s9 5 8 10c-1 5-6 6-9 6s-7 0-8-5Z" fill="#fff"/><circle cx="25" cy="24" r="5" fill="#FFC53D"/></svg>),
-  pancakes:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#F0DCBE"/><ellipse cx="24" cy="30" rx="12" ry="3.4" fill="#C98A4B"/><ellipse cx="24" cy="26" rx="12" ry="3.4" fill="#E0A964"/><ellipse cx="24" cy="22" rx="12" ry="3.4" fill="#C98A4B"/><path d="M19 20c2 2 8 2 10 0l1 4c-2 2-9 2-11 0Z" fill="#F6C45A"/><rect x="21" y="16" width="6" height="4" rx="1" fill="#FFE08A"/></svg>),
-  oats:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#EFE6D2"/><path d="M13 23h22a11 11 0 0 1-11 10 11 11 0 0 1-11-10Z" fill="#fff"/><path d="M15 23h18a9 9 0 0 1-9 8 9 9 0 0 1-9-8Z" fill="#D8B987"/><circle cx="20" cy="27" r="1.3" fill="#B2905E"/><circle cx="25" cy="29" r="1.3" fill="#B2905E"/><circle cx="28" cy="26" r="1.3" fill="#B2905E"/></svg>),
-  yogurt:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#E7F6EE"/><path d="M14 22h20a10 10 0 0 1-10 11 10 10 0 0 1-10-11Z" fill="#fff"/><path d="M14 22h20v2H14Z" fill="#EDEFF3"/><circle cx="20" cy="20" r="2.4" fill="#7C6CF0"/><circle cx="26" cy="19" r="2.4" fill="#AF7BE8"/><circle cx="23" cy="22" r="2.2" fill="#FF6FA5"/></svg>),
-  toast:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#F1E0C4"/><path d="M15 20c0-4 3-6 9-6s9 2 9 6v12a2 2 0 0 1-2 2H17a2 2 0 0 1-2-2Z" fill="#E6B873"/><path d="M19 23h10v7H19Z" fill="#B5793C"/></svg>),
-  pasta:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#FBDAD2"/><path d="M12 24h24a12 12 0 0 1-12 11 12 12 0 0 1-12-11Z" fill="#fff"/><path d="M14 24h20a10 10 0 0 1-10 9 10 10 0 0 1-10-9Z" fill="#F6C45A"/><path d="M16 25c3-1 5 1 8 0s5-1 8 0" stroke="#E0A030" strokeWidth="1.6" fill="none"/><circle cx="21" cy="28" r="2.2" fill="#FF5A4D"/><circle cx="28" cy="29" r="2.2" fill="#FF5A4D"/></svg>),
-  pizza:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#FCE0C0"/><path d="M24 13l11 20a2 2 0 0 1-1.8 3H14.8a2 2 0 0 1-1.8-3Z" fill="#F6C45A"/><path d="M24 15l9.5 17.3a1 1 0 0 1-.9 1.5H15.4a1 1 0 0 1-.9-1.5Z" fill="#FFE0A3"/><circle cx="24" cy="26" r="2.2" fill="#FF5A4D"/><circle cx="20" cy="31" r="2" fill="#FF5A4D"/><circle cx="28" cy="31" r="2" fill="#FF5A4D"/></svg>),
-  burger:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#FCE2C2"/><path d="M13 20c0-5 5-8 11-8s11 3 11 8Z" fill="#E6A95A"/><rect x="13" y="20" width="22" height="3.4" rx="1.5" fill="#54B15A"/><rect x="13" y="23" width="22" height="4" rx="1.5" fill="#8A5A33"/><path d="M13 27h22a5 5 0 0 1-5 5H18a5 5 0 0 1-5-5Z" fill="#E6A95A"/></svg>),
-  sandwich:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#E8F3D8"/><path d="M14 16h20l-9 18Z" fill="#E6B873"/><path d="M16 18h16l-7.5 13Z" fill="#FFF0C8"/><path d="M17 21h14l-6.5 9Z" fill="#54B15A"/><path d="M18.5 23.5h11l-5 7Z" fill="#FF8A66"/></svg>),
-  salad:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#E2F4DF"/><path d="M12 23h24a12 12 0 0 1-12 12 12 12 0 0 1-12-12Z" fill="#fff"/><path d="M14 23h20a10 10 0 0 1-10 10 10 10 0 0 1-10-10Z" fill="#54B15A"/><circle cx="20" cy="27" r="2.4" fill="#79C96E"/><circle cx="27" cy="27" r="2.4" fill="#30B350"/><circle cx="24" cy="30" r="2.2" fill="#FF5A4D"/></svg>),
-  soup:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#FCE4C4"/><path d="M11 24h26a13 13 0 0 1-13 11 13 13 0 0 1-13-11Z" fill="#fff"/><path d="M13 24h22a11 11 0 0 1-11 9 11 11 0 0 1-11-9Z" fill="#F0A64E"/><path d="M21 13c-1.4 1.8-1.4 3.4 0 5.2M27 13c-1.4 1.8-1.4 3.4 0 5.2" stroke="#D98B3A" strokeWidth="1.8" fill="none" strokeLinecap="round"/></svg>),
-  rice:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#EFEFF2"/><path d="M12 23h24a12 12 0 0 1-12 12 12 12 0 0 1-12-12Z" fill="#fff"/><path d="M13.5 23c3-5 18-5 21 0Z" fill="#F4F4F6"/><circle cx="19" cy="20.5" r="1.1" fill="#CBD2DC"/><circle cx="23" cy="19.5" r="1.1" fill="#CBD2DC"/><circle cx="27" cy="20.5" r="1.1" fill="#CBD2DC"/><circle cx="25" cy="21.5" r="1.1" fill="#CBD2DC"/></svg>),
-  chicken:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#F3DEC4"/><path d="M28 14a7 7 0 0 1 2 11l-9 9a4.5 4.5 0 1 1-5-5l9-9a7 7 0 0 1 3-6Z" fill="#D79A5C"/><path d="M17 30l-3 3m3-3a2.6 2.6 0 1 0-.1 0Z" fill="#fff" stroke="#E7E0D3" strokeWidth="1"/></svg>),
-  meat:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#F6D4CE"/><path d="M15 20c0-4 5-7 10-7s9 3 9 8-5 11-11 11-9-4-9-8c0-2 1-3 1-4Z" fill="#C14A3E"/><path d="M18 22c0-2.5 3.5-4.5 7-4.5s6 2 6 5-3.5 7-7.5 7S17 26 17 24c0-1 .5-1.5 1-2Z" fill="#E3786B"/></svg>),
-  fish:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#D7EEF7"/><path d="M12 24c4-6 12-8 18-6 2 .7 4 2 5 6-1 4-3 5.3-5 6-6 2-14 0-18-6Z" fill="#F08A5A"/><path d="M35 24l5-3v6Z" fill="#E07A4A"/><circle cx="18" cy="22" r="1.4" fill="#fff"/><path d="M24 20c2 2 2 6 0 8" stroke="#E07A4A" strokeWidth="1.4" fill="none"/></svg>),
-  fruit:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#E4F3DB"/><path d="M24 16c-2-2-7-2-8 2-1.4 5 2 13 5 14 1.4.5 2 .5 3 0 3-1 6.4-9 5-14-1-4-3-4-5-2Z" fill="#FF5A4D"/><path d="M24 16c1-3 3-4 5-4-1 2-2 3.5-5 4Z" fill="#54B15A"/></svg>),
-  veggie:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#DFF2DC"/><circle cx="19" cy="19" r="4.5" fill="#3FA84E"/><circle cx="26" cy="18" r="4.5" fill="#4CB85B"/><circle cx="29" cy="22" r="4" fill="#3FA84E"/><circle cx="22" cy="21" r="4.5" fill="#54C063"/><path d="M20 23h8l-1.5 9a2 2 0 0 1-2 1.6h-1a2 2 0 0 1-2-1.6Z" fill="#9BD98A"/></svg>),
-  nuts:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#EFE1CC"/><path d="M19 16c3-2 5 1 5 4s-1 8-4 9-5-3-4-7c.6-2.4 1.6-4.8 3-6Z" fill="#C89B63"/><path d="M27 20c3-1 4 2 3.6 5s-2.6 6-5 5.6-2.6-4-1.6-7c.6-1.8 1.4-3.2 3-3.6Z" fill="#B5894F"/></svg>),
-  dessert:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#FBDCEB"/><path d="M16 26h16l-2 8a2 2 0 0 1-2 1.6h-8a2 2 0 0 1-2-1.6Z" fill="#E7B873"/><path d="M15 26c1-5 4-7 9-7s8 2 9 7Z" fill="#FF6FA5"/><circle cx="24" cy="15" r="2" fill="#FF5A4D"/></svg>),
-  cheese:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#FBEFC6"/><path d="M14 30l18-11 3 5-3 9a2 2 0 0 1-2 1.4H16a2 2 0 0 1-2-2Z" fill="#F6C945"/><path d="M14 30l18-11" stroke="#E0B23A" strokeWidth="1.4"/><circle cx="20" cy="30" r="1.6" fill="#E8C24A"/><circle cx="27" cy="29" r="1.4" fill="#E8C24A"/></svg>),
-  bowl:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#D9F0EC"/><path d="M12 23h24a12 12 0 0 1-12 12 12 12 0 0 1-12-12Z" fill="#fff"/><path d="M14 23h20a10 10 0 0 1-10 10 10 10 0 0 1-10-10Z" fill="#35C2A8"/><circle cx="20" cy="27" r="2" fill="#7FE0CF"/><circle cx="27" cy="27" r="2" fill="#7FE0CF"/></svg>),
-  plate:s=>(<svg width={s} height={s} viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#E7EAF0"/><circle cx="24" cy="24" r="12" fill="#fff"/><circle cx="24" cy="24" r="7.5" fill="#EDF0F5"/><rect x="9" y="17" width="2.2" height="14" rx="1.1" fill="#9AA6B6"/><rect x="37" y="17" width="2.2" height="14" rx="1.1" fill="#9AA6B6"/></svg>),
-};
-const ILLO_KEYS=Object.keys(ILLO);
-// Pick an illustration from a food/dish name (+ optional extra text from ingredients). Ordered: most specific first.
-function illoKey(name,extra){
-  const t=((name||"")+" "+(extra||"")).toLowerCase();
-  const has=re=>re.test(t);
-  if(has(/smoothie|protein shake|milkshake|frapp/))return"smoothie";
-  if(has(/coffee|espresso|latte|cappuccino|mocha|americano/))return"coffee";
-  if(has(/\bwater\b|sparkling water|seltzer/))return"water";
-  if(has(/juice|soda|cola|lemonade|gatorade|kool|punch|iced tea|\btea\b|matcha/))return"drink";
-  if(has(/pancake|waffle|french toast/))return"pancakes";
-  if(has(/yogurt|yoghurt|parfait|skyr/))return"yogurt";
-  if(has(/oat|oatmeal|porridge|granola|muesli|cereal|overnight/))return"oats";
-  if(has(/egg|omelet|omelette|scramble|frittata|benedict/))return"eggs";
-  if(has(/pizza/))return"pizza";
-  if(has(/pasta|spaghetti|noodle|ramen|mac\b|macaroni|penne|lasagna|fettuccine|udon|linguine/))return"pasta";
-  if(has(/burger|cheeseburger|hamburger/))return"burger";
-  if(has(/sandwich|\bsub\b|wrap|taco|burrito|quesadilla|panini|bagel.*(cream|lox)|blt/))return"sandwich";
-  if(has(/soup|stew|chili|broth|bisque|chowder|ramen broth/))return"soup";
-  if(has(/salad|greens|caesar|slaw/))return"salad";
-  if(has(/salmon|tuna|fish|cod|tilapia|shrimp|seafood|sushi|crab|lobster/))return"fish";
-  if(has(/chicken|turkey|poultry|nugget/))return"chicken";
-  if(has(/steak|beef|pork|bacon|sausage|ham\b|ribeye|sirloin|meatball|lamb|brisket/))return"meat";
-  if(has(/toast|bread|bagel|muffin|biscuit|croissant|roll\b/))return"toast";
-  if(has(/rice|quinoa|couscous|grain bowl|poke/))return"rice";
-  if(has(/cake|cookie|brownie|donut|doughnut|ice cream|candy|chocolate|dessert|pie\b|pastry|cupcake/))return"dessert";
-  if(has(/cheese|feta|cheddar|mozzarella|parmesan/))return"cheese";
-  if(has(/almond|peanut|cashew|walnut|pistachio|\bnut|trail mix/))return"nuts";
-  if(has(/apple|banana|berry|blueberr|strawberr|orange\b|grape|mango|melon|peach|pear|fruit|kiwi|pineapple/))return"fruit";
-  if(has(/broccoli|spinach|carrot|kale|asparagus|pepper|zucchini|cauliflower|vegetable|veggie|avocado|cucumber|tomato/))return"veggie";
-  if(has(/bowl/))return"bowl";
-  return"plate";
-}
-// Parse OCR text from a Nutrition Facts panel into {serving:{label,grams}, nutr:{...}}. Best-effort; blanks stay blank.
-// OCR-tolerant nutrition-label parser: forgives common OCR errors (o→0, stray chars, loose spacing,
-// comma decimals) and finds the number nearest each keyword rather than requiring an exact format.
-function parseNutritionLabel(raw){
-  const low=(raw||"").replace(/ /g," ").replace(/[|¡!]/g," ").toLowerCase();
-  const toNum=s=>{if(s==null)return null;let t=String(s).replace(/o/gi,"0").replace(/,/g,".").replace(/[^0-9.]/g,"");const pr=t.split(".");if(pr.length>2)t=pr[0]+"."+pr.slice(1).join("");if(t===""||t===".")return null;const v=parseFloat(t);return isNaN(v)?null:v;};
-  const out={serving:{label:"",grams:""},nutr:{}};
-  let sm=low.match(/serv(?:ing)?\.?\s*size[^0-9a-z(]{0,4}([a-z0-9\/.\s-]*?)\(?\s*([\d.]+)\s*g\s*\)?/);
-  if(sm){out.serving.label=sm[1].replace(/\s+/g," ").trim().slice(0,28);const g=toNum(sm[2]);if(g!=null)out.serving.grams=String(g);}
-  else{const gm=low.match(/\(\s*([\d.]+)\s*g\s*\)/);if(gm){const g=toNum(gm[1]);if(g!=null)out.serving.grams=String(g);}const lm=low.match(/serv(?:ing)?\.?\s*size[:\s]*([a-z0-9\/.\s-]+)/);if(lm)out.serving.label=lm[1].replace(/\s+/g," ").trim().slice(0,28);}
-  const set=(id,v)=>{if(v!=null&&!isNaN(v))out.nutr[id]=v;};
-  const grab=(kw,unit)=>{const re=new RegExp(kw+"[^0-9oO]{0,8}([0-9oO]{1,5}(?:[.,][0-9oO]{1,2})?)\\s*"+(unit||""),"i");const m=low.match(re);return m?toNum(m[1]):null;};
-  set("calories",grab("cal(?:ories|orie)?",""));
-  set("fat",grab("t[o0]ta[l1]\\s*fat","g"));
-  set("satfat",grab("sat(?:urated)?\\s*fat","g"));
-  set("transfat",grab("trans\\s*(?:fat)?","g"));
-  set("cholesterol",grab("ch[o0]+[l1]ester[o0][l1]","mg"));
-  set("sodium",grab("s[o0]dium","mg"));
-  set("carbs",grab("(?:t[o0]ta[l1]\\s*)?carb(?:[o0]hydrates?|s)?","g"));
-  set("fiber",grab("(?:dietary\\s*)?fib(?:er|re)","g"));
-  let sug=grab("t[o0]ta[l1]\\s*sugars?","g");if(sug==null)sug=grab("sugars?","g");set("sugar",sug);
-  let add=grab("added\\s*sugars?","g");if(add==null){const m=low.match(/inc[l1]udes[^0-9]{0,6}([0-9.]+)\s*g\s*added/i);add=m?toNum(m[1]):null;}set("addedsugar",add);
-  set("protein",grab("pr[o0]te[il1]n","g"));
-  set("potassium",grab("p[o0]tassium","mg"));
-  set("calcium",grab("ca[l1]cium","mg"));
-  set("iron",grab("ir[o0]n","mg"));
-  set("vitd",grab("vitamin\\s*d","mcg"));
-  return out;
-}
-function preprocessForOCR(dataUrl){
-  return new Promise(resolve=>{
-    try{
-      if(typeof document==="undefined")return resolve(dataUrl);
-      const img=new Image();
-      img.onload=()=>{try{
-        let w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;if(!w||!h)return resolve(dataUrl);
-        const scale=Math.min(3,Math.max(1,1500/Math.max(w,h)));
-        const cw=Math.round(w*scale),ch=Math.round(h*scale);
-        const cv=document.createElement("canvas");cv.width=cw;cv.height=ch;
-        const ctx=cv.getContext("2d");ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";ctx.drawImage(img,0,0,cw,ch);
-        const idata=ctx.getImageData(0,0,cw,ch),d=idata.data,hist=new Array(256).fill(0);
-        for(let i=0;i<d.length;i+=4){const g=(d[i]*0.299+d[i+1]*0.587+d[i+2]*0.114)|0;d[i]=d[i+1]=d[i+2]=g;hist[g]++;}
-        const total=cw*ch;let sumAll=0;for(let i=0;i<256;i++)sumAll+=i*hist[i];
-        let sumB=0,wB=0,maxVar=-1,thr=140;
-        for(let i=0;i<256;i++){wB+=hist[i];if(!wB)continue;const wF=total-wB;if(wF<=0)break;sumB+=i*hist[i];const mB=sumB/wB,mF=(sumAll-sumB)/wF,v=wB*wF*(mB-mF)*(mB-mF);if(v>maxVar){maxVar=v;thr=i;}}
-        const t2=thr+8;
-        for(let i=0;i<d.length;i+=4){const v=d[i]>t2?255:0;d[i]=d[i+1]=d[i+2]=v;}
-        ctx.putImageData(idata,0,0);
-        resolve(cv.toDataURL("image/png"));
-      }catch(e){resolve(dataUrl);}};
-      img.onerror=()=>resolve(dataUrl);
-      img.src=dataUrl;
-    }catch(e){resolve(dataUrl);}
-  });
-}
 
 
 // Circular progress ring (SVG). Center content passed as children.
@@ -1373,9 +1159,6 @@ export default function Dashboard(){
   const[editProof,setEditProof]=useState(false);
 
   const[gSplit,setGSplit]=useState(null);const[gView,setGView]=useState("workouts");const[doneEx,setDoneEx]=useState({});const[nBW,setNBW]=useState("");const[addSplit,setAddSplit]=useState(false);const[nSpName,setNSpName]=useState("");const[nSpEx,setNSpEx]=useState("");
-  // Diet feature toggle — off by default (user tracks nutrition in a dedicated app). All diet DATA
-  // stays in storage; this only hides the tab. Re-enable in Settings to bring the feature back.
-  const[dietEnabled,setDietEnabled]=useState(false);
   const[handwriting,setHandwriting]=useState(false); // journal: render in a handwriting font
   const[renameSplitVal,setRenameSplitVal]=useState(null); // in-progress split rename text (null = not editing)
   const[manualDuration,setManualDuration]=useState(""); // minutes for manual workout logging
@@ -1383,60 +1166,6 @@ export default function Dashboard(){
   const[savingWk,setSavingWk]=useState(false); // brief "saved" feedback on the Save Workout button
   const[armDelWk,setArmDelWk]=useState(null); // id of workout whose delete is armed (tap-twice, no browser confirm)
   const[cardioLog,setCardioLog]=useState({distance:"",distUnit:"mi",timeMin:"",timeSec:""}); // running/cardio entry buffer
-  // ─── HEALTH: Diet ───
-  const[diet,setDiet]=useState({}); // {dateKey:{calories,protein,carbs,fat,water,entries}}
-  const[foodDB,setFoodDB]=useState([]); // personal food database: {id,name,grams,calories,protein,carbs,fat}
-  const[dietSearch,setDietSearch]=useState("");
-  const[favFoods,setFavFoods]=useState([]); // favorite foodDB ids
-  const[pickFood,setPickFood]=useState(null); // foodDB entry expanded to enter grams
-  const[pickGrams,setPickGrams]=useState("");
-  const[dietFoodTab,setDietFoodTab]=useState("recent"); // recent | frequent | favorites
-  const[quickLog,setQuickLog]=useState(""); // multi-line quick-add text ("Chicken 220")
-  const[quickLogMsg,setQuickLogMsg]=useState("");
-  const[editFood,setEditFood]=useState(null); // food being edited in the DB
-  const[dbSort,setDbSort]=useState("recent"); // recent | most | newest | favorites
-  const[dbSearch,setDbSearch]=useState("");
-  const[timelineOpen,setTimelineOpen]=useState({}); // meal -> collapsed? (default expanded)
-  const[meals,setMeals]=useState([]); // saved reusable meals: {id,name,items:[{name,grams,calories,protein,carbs,fat}],createdAt}
-  const[mealBuilder,setMealBuilder]=useState(null); // {id?,name,items:[]} while building/editing a meal
-  const[mealSearch,setMealSearch]=useState("");
-  const[showAddFood,setShowAddFood]=useState(false);
-  const[foodHistOpen,setFoodHistOpen]=useState(null); // food id whose history is expanded
-  const[perGramOpen,setPerGramOpen]=useState(null); // food id whose per-gram block is expanded
-  const[dietGoals,setDietGoals]=useState(defDietGoals);
-  const[dietDate,setDietDate]=useState(()=>dk(new Date()));
-  const[dietSub,setDietSub]=useState("today"); // today (log) | trends (analytics)
-  const[showFoodDB,setShowFoodDB]=useState(false); // Food Database drawer (was its own tab)
-  const[showDietGoals,setShowDietGoals]=useState(false);
-  // ─── DIET v2 (top-level Diet tab): clean FoodNoms-style system, separate from the legacy Health→Diet data ───
-  const[foodLib,setFoodLib]=useState(DIET_SEED_FOODS);      // reusable foods + recipes (the library)
-  const[dietLog,setDietLog]=useState([]);                    // food-log entries: {id,date,meal,srcId,srcKind,name,brand,servingLabel,servingGrams,qty,nutr(SNAPSHOT per serving),t}
-  const[dietTargets,setDietTargets]=useState(defDietTargets);// per-day nutritional targets {id:number}
-  const[dietDashVars,setDietDashVars]=useState(DIET_DEFAULT_DASH); // which metric boxes show on Today
-  const[dietAnalyticsVars,setDietAnalyticsVars]=useState(["calories","protein","carbs","fiber"]); // up to 4 avg cards
-  const[dietAnalyticsRange,setDietAnalyticsRange]=useState(4); // weeks: 1|2|4|10|26|52
-  const[dietTrendVar,setDietTrendVar]=useState("calories");  // variable shown in the Analytics trend chart
-  const[dietPane,setDietPane]=useState("today");             // today | analytics
-  // Diet UI state
-  const[libModal,setLibModal]=useState(null);   // {meal} food-library sheet (meal may be null when opened from Analytics)
-  const[libBottom,setLibBottom]=useState("add");// add | library | drinks
-  const[libFilter,setLibFilter]=useState("all");// all | food | recipe
-  const[libSearch,setLibSearch]=useState("");
-  const[logDetail,setLogDetail]=useState(null);  // {resolved,meal,editId?} serving/qty chooser
-  const[foodEditor,setFoodEditor]=useState(null);// {mode:"food"|"recipe",draft}
-  const[ingEditor,setIngEditor]=useState(null);// inline new-ingredient creator (layers above recipe editor)
-  const[foodCreateMenu,setFoodCreateMenu]=useState(null);// {meal} chooser: New Food / New Recipe → Manual / Scan
-  const[scanner,setScanner]=useState(null);// {phase:"camera"|"processing"|"error"|"nocam", meal, image, frame, progress, error}
-  const scanVideoRef=useRef(null);
-  const scanStreamRef=useRef(null);
-  const scanBoxRef=useRef(null);
-  const[dietVarPicker,setDietVarPicker]=useState(false);
-  const[dietVarSearch,setDietVarSearch]=useState("");
-  const[anCardCfg,setAnCardCfg]=useState(null);  // index of analytics card being configured, or "new"
-  const[showDietTargets,setShowDietTargets]=useState(false);
-  const[dietTrendPick,setDietTrendPick]=useState(false);
-  const[dietConfirm,setDietConfirm]=useState(null); // {msg,label,onYes}
-  const[dietAdd,setDietAdd]=useState({name:"",grams:"",calories:"",protein:"",carbs:"",fat:"",unit:"g",servings:"",servingSize:"",servingLabel:"serving"}); // quick-add buffer
   // ─── HEALTH: Progress filters ───
   const[strExSel,setStrExSel]=useState(null); // null = all exercises; otherwise array of names
   const[strView,setStrView]=useState("cards"); // cards | compare
@@ -1454,7 +1183,6 @@ export default function Dashboard(){
   const[goalViewDay,setGoalViewDay]=useState(null); // Goals calendar: selected day for historical completed goals (null=today)
   const progCalRef=useRef(null); // Progress calendar strip scroll ref
   const[sleepDraft,setSleepDraft]=useState(""); // sleep-score input on the Progress card
-  const[nutriRange,setNutriRange]=useState("30");
   const[nutriShow,setNutriShow]=useState({calories:true,protein:true,carbs:true,fat:true,water:true});
   const[bMonth,setBMonth]=useState(()=>new Date());const[selDay,setSelDay]=useState(null);const[txF,setTxF]=useState({type:"out",amount:"",desc:"",account:"",toAccount:"",category:""});
   const[editingTx,setEditingTx]=useState(null); // {day,id} of the transaction currently loaded into txF, or null when adding new
@@ -1519,6 +1247,8 @@ export default function Dashboard(){
   const[careerModal,setCareerModal]=useState(null);      // {kind, mode, ...} drives the career editor overlay
   const[careerDraft,setCareerDraft]=useState(null);      // local form draft (cheap edits, stable focus)
   const[careerSearch,setCareerSearch]=useState("");      // filter box for the tracks sheet
+  const[careerFilterMode,setCareerFilterMode]=useState("people"); // tracks overview: "people" | "companies"
+  const[careerCompanyFilter,setCareerCompanyFilter]=useState(null); // active company filter on the sheet
   const vjFileRef=useRef(null);
   // ─── Budget: Financial Snapshot ───
   const[accounts,setAccounts]=useState({checking:"",savings:"",cash:"",investment:"",credit:""});
@@ -1563,7 +1293,7 @@ export default function Dashboard(){
   // ─── PDF / report export wizard ───
   const[showExport,setShowExport]=useState(false);
   const[exportStep,setExportStep]=useState(1);
-  const[exportSections,setExportSections]=useState({analytics:true,goals:false,workouts:false,nutrition:false,budget:false,journal:false});
+  const[exportSections,setExportSections]=useState({analytics:true,goals:false,workouts:false,budget:false,journal:false});
   const[exportRange,setExportRange]=useState("30");
   const[exportCustomStart,setExportCustomStart]=useState("");
   const[exportCustomEnd,setExportCustomEnd]=useState("");
@@ -1577,7 +1307,6 @@ export default function Dashboard(){
   // ─── Footer page swipe nav ───
   const[navDir,setNavDir]=useState(0); // -1 left, 1 right, 0 none — drives transition direction
   const calRef=useRef(null);
-  const dietCalRef=useRef(null);
   const wkCalRef=useRef(null);
   const goalCalRef=useRef(null);
   const sleepCalRef=useRef(null);
@@ -2389,19 +2118,6 @@ export default function Dashboard(){
         body+=cards([card("Current",cur+" lb"),card("Start",st+" lb"),card("Change",(ch>0?"+":"")+ch+" lb",null,ch>0?acc:red)]);}
     }
 
-    // ── HEALTH: NUTRITION ──
-    if(exportSections.nutrition){
-      body+=sectionTitle("Nutrition",rangeLabel);
-      const days=Object.entries(diet).filter(([k])=>inRange(k)).sort((a,b)=>new Date(b[0])-new Date(a[0]));
-      if(!days.length)body+=note("No nutrition logged in this range.");
-      else{
-        const avg=key=>Math.round(days.reduce((a,[,v])=>a+(v[key]||0),0)/days.length);
-        const ac=avg("calories"),ap=avg("protein"),acb=avg("carbs"),af=avg("fat"),aw=avg("water");
-        body+=cards([card("Avg Calories",ac,`goal ${dietGoals.calories}`,amber),card("Avg Protein",ap+"g",`goal ${dietGoals.protein}g`,red),card("Avg Carbs",acb+"g",`goal ${dietGoals.carbs}g`,blue),card("Avg Fat",af+"g",`goal ${dietGoals.fat}g`,purple),card("Avg Water",aw+" oz",`goal ${dietGoals.water} oz`,"#06B6D4")]);
-        body+=`<div style="margin-top:14px">${[["Calories",ac,dietGoals.calories,amber],["Protein",ap,dietGoals.protein,red],["Carbs",acb,dietGoals.carbs,blue],["Fat",af,dietGoals.fat,purple]].map(([l,v,g,c])=>bar(l+" adherence",g?Math.round(v/g*100):0,c,`${v} / ${g}`)).join("")}</div>`;
-        body+=table(["Date","Cal","P","C","F","Water"],days.slice(0,14).map(([k,v])=>[esc(fd(k)),Math.round(v.calories||0),`${Math.round(v.protein||0)}g`,`${Math.round(v.carbs||0)}g`,`${Math.round(v.fat||0)}g`,`${Math.round(v.water||0)}oz`]),["left","right","right","right","right","right"]);
-      }
-    }
 
     // ── BUDGET ──
     if(exportSections.budget){
@@ -2711,7 +2427,6 @@ ${body}
     return days;
   },[vDate,checks,todos,aspirations]);
   useEffect(()=>{if(calRef.current)calRef.current.scrollLeft=14*56-100;},[vk]);
-  useEffect(()=>{if(dietCalRef.current)dietCalRef.current.scrollLeft=14*52-120;},[dietDate,gView,menuTab]);
 
 
   /* ─── Storage — bulletproof save system ─── */
@@ -2734,12 +2449,10 @@ ${body}
       if(d.reviews)setReviews(d.reviews);if(d.weekPriorities)setWeekPriorities(d.weekPriorities);
       if(d.reflectDismissed)setReflectDismissed(d.reflectDismissed);if(d.reviewDismissed)setReviewDismissed(d.reviewDismissed);if(d.launchDismissed)setLaunchDismissed(d.launchDismissed);if(d.eveningClosed)setEveningClosed(d.eveningClosed);if(d.intentionPromptDismissed)setIntentionPromptDismissed(d.intentionPromptDismissed);
       if(d.completionLog)setCompletionLog(d.completionLog);if(d.activeSession)setActiveSession(d.activeSession);
-      if(d.diet)setDiet(d.diet);if(d.dietGoals)setDietGoals({...defDietGoals,...d.dietGoals});if(d.foodDB)setFoodDB(d.foodDB);if(d.favFoods)setFavFoods(d.favFoods);if(d.meals)setMeals(d.meals);
-      if(d.foodLib)setFoodLib(d.foodLib);if(d.dietLog)setDietLog(d.dietLog);if(d.dietTargets)setDietTargets({...defDietTargets,...d.dietTargets});if(d.dietDashVars)setDietDashVars(d.dietDashVars);if(d.dietAnalyticsVars)setDietAnalyticsVars(d.dietAnalyticsVars);if(typeof d.dietAnalyticsRange==="number")setDietAnalyticsRange(d.dietAnalyticsRange);if(d.dietTrendVar)setDietTrendVar(d.dietTrendVar);
       if(d.aspirations||d.weeklyHabits){const base=d.aspirations?[...d.aspirations]:[];const have=new Set(base.map(a=>a.id));(d.weeklyHabits||[]).forEach(h=>{if(!have.has(h.id)&&!h.removedOn)base.push({id:h.id,text:h.name,goalType:"measurable",measureUnit:h.unit==="count"?"count":"hours",weeklyCommit:+h.target||0,weeklyHours:+h.target||0,hoursLogged:0,status:"active",created:h.createdOn||dk(now)});});if(base.length)setAspirations(base);}
       if(d.videoJournal)setVideoJournal(d.videoJournal);if(d.writtenJournal)setWrittenJournal(d.writtenJournal);
       if(d.accounts)setAccounts({checking:"",savings:"",cash:"",investment:"",credit:"",...d.accounts});
-      if(d.subscriptions)setSubscriptions(d.subscriptions);if(d.txRules)setTxRules(d.txRules);if(d.weekPlan)setWeekPlan(d.weekPlan);if(d.finGoals)setFinGoals(d.finGoals);if(typeof d.dietEnabled==="boolean")setDietEnabled(d.dietEnabled);if(typeof d.handwriting==="boolean")setHandwriting(d.handwriting);if(d.catBudgets)setCatBudgets(d.catBudgets);
+      if(d.subscriptions)setSubscriptions(d.subscriptions);if(d.txRules)setTxRules(d.txRules);if(d.weekPlan)setWeekPlan(d.weekPlan);if(d.finGoals)setFinGoals(d.finGoals);if(typeof d.handwriting==="boolean")setHandwriting(d.handwriting);if(d.catBudgets)setCatBudgets(d.catBudgets);
       if(d.focusCompletionLog)setFocusCompletionLog(d.focusCompletionLog);
       if(d.habitOrder)setHabitOrder(d.habitOrder);
       if(d.career)setCareer(migrateCareer({...defCareer,...d.career}));
@@ -2831,10 +2544,10 @@ ${body}
   // NON-CRITICAL STATE — saved with 400ms debounce. These matter but a 400ms loss window is acceptable.
   useEffect(()=>{if(!hydrated)return;const t=setTimeout(()=>{
     const blob=JSON.parse(localStorage.getItem("dash-v18")||"{}");
-    Object.assign(blob,{wGoals,mGoals,wHist,bwLog,txns,groups,splits,settings,curWkState,wkActive,chains,reflections,reviews,weekPriorities,reflectDismissed,reviewDismissed,launchDismissed,eveningClosed,intentionPromptDismissed,completionLog,activeSession,theme,videoJournal,accounts,subscriptions,focusCompletionLog,habitOrder,diet,dietGoals,foodDB,writtenJournal,splitOrder,favFoods,meals,exMeta,sleepLog,carryover,goalPeriod,goalHistory,txRules,weekPlan,finGoals,catBudgets,aspirations,dietEnabled,handwriting,career,foodLib,dietLog,dietTargets,dietDashVars,dietAnalyticsVars,dietAnalyticsRange,dietTrendVar,weeklyEntries,behavioralLog});
+    Object.assign(blob,{wGoals,mGoals,wHist,bwLog,txns,groups,splits,settings,curWkState,wkActive,chains,reflections,reviews,weekPriorities,reflectDismissed,reviewDismissed,launchDismissed,eveningClosed,intentionPromptDismissed,completionLog,activeSession,theme,videoJournal,accounts,subscriptions,focusCompletionLog,habitOrder,writtenJournal,splitOrder,exMeta,sleepLog,carryover,goalPeriod,goalHistory,txRules,weekPlan,finGoals,catBudgets,aspirations,handwriting,career,weeklyEntries,behavioralLog});
     delete blob.photoLog;
     trySave("dash-v18",blob);
-  },400);return()=>clearTimeout(t);},[hydrated,wGoals,mGoals,wHist,bwLog,txns,groups,splits,settings,curWkState,wkActive,chains,reflections,reviews,weekPriorities,reflectDismissed,reviewDismissed,launchDismissed,eveningClosed,intentionPromptDismissed,completionLog,activeSession,theme,videoJournal,accounts,subscriptions,focusCompletionLog,habitOrder,diet,dietGoals,foodDB,writtenJournal,splitOrder,favFoods,meals,exMeta,sleepLog,carryover,goalPeriod,goalHistory,txRules,weekPlan,finGoals,catBudgets,aspirations,dietEnabled,handwriting,career,foodLib,dietLog,dietTargets,dietDashVars,dietAnalyticsVars,dietAnalyticsRange,dietTrendVar,weeklyEntries,behavioralLog]);
+  },400);return()=>clearTimeout(t);},[hydrated,wGoals,mGoals,wHist,bwLog,txns,groups,splits,settings,curWkState,wkActive,chains,reflections,reviews,weekPriorities,reflectDismissed,reviewDismissed,launchDismissed,eveningClosed,intentionPromptDismissed,completionLog,activeSession,theme,videoJournal,accounts,subscriptions,focusCompletionLog,habitOrder,writtenJournal,splitOrder,exMeta,sleepLog,carryover,goalPeriod,goalHistory,txRules,weekPlan,finGoals,catBudgets,aspirations,handwriting,career,weeklyEntries,behavioralLog]);
 
   // PHOTO LOG — saved to its own key, only when photos change
   useEffect(()=>{if(photoLog.length>0)trySave("dash-v18-photos",photoLog);},[photoLog]);
@@ -2944,181 +2657,6 @@ ${body}
   // Format stopwatch
   const sessionElapsed=activeSession?Math.floor((Date.now()-activeSession.startTime)/1000):0;
 
-  /* ─── HEALTH: Diet helpers ─── */
-  /* ═══ DIET v2 helpers ═══ */
-  // Nutrient badge (consistent circular identity used everywhere).
-  const nutBadge=(id,size)=>{const s=size||30;const n=NUT_BY_ID[id];return(<span style={{width:s,height:s,borderRadius:8,flexShrink:0,background:(n?n.color:C.accent)+"26",color:n?n.color:C.accent,display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:s<=24?9:10.5,fontWeight:800,fontFamily:FN.b,letterSpacing:"-0.02em"}}>{n?n.short:"?"}</span>);};
-  const dietInp={width:"100%",boxSizing:"border-box",background:C.surfaceDim,border:`1px solid ${C.hairline}`,borderRadius:10,padding:"11px 12px",color:C.text,fontSize:14,fontFamily:FN.b,outline:"none"};
-  // contribution of ONE log entry to a nutrient = snapshot per-serving value × quantity
-  const entryTotal=(e,id)=>{const v=e.nutr&&e.nutr[id];return(v===null||v===undefined?0:v)*(+e.qty||0);};
-  // entries for the currently-selected date, grouped by meal
-  const dietDayByMeal=useMemo(()=>{const m={breakfast:[],lunch:[],dinner:[],snacks:[]};dietLog.forEach(e=>{if(e.date===dietDate&&m[e.meal])m[e.meal].push(e);});Object.values(m).forEach(a=>a.sort((x,y)=>(x.t||0)-(y.t||0)));return m;},[dietLog,dietDate]);
-  // daily totals for the selected date (only nutrients actually recorded contribute)
-  const dietDayTotals=useMemo(()=>{const t={};dietLog.forEach(e=>{if(e.date!==dietDate)return;Object.keys(e.nutr||{}).forEach(k=>{const v=e.nutr[k];if(v===null||v===undefined)return;t[k]=(t[k]||0)+v*(+e.qty||0);});});return t;},[dietLog,dietDate]);
-  // library mutations
-  const dietSaveFood=(item)=>setFoodLib(prev=>{const i=prev.findIndex(f=>f.id===item.id);if(i<0)return[...prev,item];const c=[...prev];c[i]={...item,updatedAt:Date.now()};return c;});
-  const dietDeleteFood=(id)=>setFoodLib(prev=>prev.filter(f=>f.id!==id));
-  const dietDuplicateFood=(id)=>{const src=foodLib.find(f=>f.id===id);if(!src)return null;const copy={...JSON.parse(JSON.stringify(src)),id:uid(),name:(src.name||"Food")+" (copy)",seeded:false,createdAt:Date.now(),updatedAt:Date.now()};setFoodLib(prev=>[...prev,copy]);return copy;};
-  // illustration resolution + render
-  const illoForFood=(f)=>{if(!f)return"plate";if(f.illo)return f.illo;let extra="";if(f.kind==="recipe"&&f.ingredients)extra=f.ingredients.map(i=>{const g=foodLib.find(x=>x.id===i.foodId);return g?g.name:"";}).join(" ");return illoKey(f.name,extra);};
-  const illoEl=(key,size)=>{const s=size||38;return(<span style={{width:s,height:s,flexShrink:0,display:"inline-flex",lineHeight:0}}>{(ILLO[key]||ILLO.plate)(s)}</span>);};
-  // dedupe helper: find an existing library food matching a normalized name (+brand)
-  const findFoodByIdentity=(name,brand)=>{const nn=(name||"").trim().toLowerCase();const bb=(brand||"").trim().toLowerCase();return foodLib.find(f=>f.kind!=="recipe"&&f.name.trim().toLowerCase()===nn&&(f.brand||"").trim().toLowerCase()===bb);};
-  // logging (snapshots nutrients at log time so later edits to the library don't rewrite history)
-  const dietLogFood=(resolved,meal,qty)=>{const q=+qty||1;const entry={id:uid(),date:dietDate,meal,srcId:resolved.id||null,srcKind:resolved.kind||"food",name:resolved.name,brand:resolved.brand||"",servingLabel:resolved.servingLabel,servingGrams:resolved.servingGrams,qty:q,nutr:{...resolved.nutr},illo:resolved.illo||illoKey(resolved.name),t:Date.now()};setDietLog(prev=>[...prev,entry]);};
-  const dietUpdEntry=(id,patch)=>setDietLog(prev=>prev.map(e=>e.id===id?{...e,...patch}:e));
-  const dietDelEntry=(id)=>setDietLog(prev=>prev.filter(e=>e.id!==id));
-  const dietLogWater=(ml,meal)=>{const entry={id:uid(),date:dietDate,meal:meal||"snacks",srcId:null,srcKind:"water",name:"Water",brand:"",servingLabel:ml+" ml",servingGrams:ml,qty:1,nutr:{water:ml},illo:"water",t:Date.now()};setDietLog(prev=>[...prev,entry]);};
-  // recent + search over the library
-  const dietRecentFoods=useMemo(()=>{const seen=new Set(),out=[];[...dietLog].sort((a,b)=>(b.t||0)-(a.t||0)).forEach(e=>{if(e.srcId&&!seen.has(e.srcId)){seen.add(e.srcId);const f=foodLib.find(x=>x.id===e.srcId);if(f)out.push(f);}});return out.slice(0,8);},[dietLog,foodLib]);
-  // Per-meal food memory: foods most frequently logged under a given meal (breakfast/lunch/dinner/snacks), ranked by count then recency.
-  const dietMealFoods=(meal)=>{if(!meal)return[];const score={},last={};dietLog.forEach(e=>{if(e.meal!==meal||!e.srcId)return;score[e.srcId]=(score[e.srcId]||0)+1;last[e.srcId]=Math.max(last[e.srcId]||0,e.t||0);});return Object.keys(score).map(id=>{const f=foodLib.find(x=>x.id===id);return f?{...f,_count:score[id],_last:last[id]}:null;}).filter(Boolean).sort((a,b)=>b._count-a._count||b._last-a._last).slice(0,12);};
-  const dietLibMatches=useMemo(()=>{const q=libSearch.trim().toLowerCase();let list=foodLib;if(libBottom==="drinks")list=foodLib.filter(f=>f.category==="drink");else if(libFilter==="recipe")list=foodLib.filter(f=>f.kind==="recipe");else if(libFilter==="food")list=foodLib.filter(f=>f.kind!=="recipe");if(!q)return list;return list.filter(f=>f.name.toLowerCase().includes(q)||(f.brand||"").toLowerCase().includes(q));},[foodLib,libSearch,libBottom,libFilter]);
-  // ── Analytics: day-key range ending today (no future), per-day totals, averages over days ACTUALLY recorded ──
-  const dietRangeKeys=useMemo(()=>{const n=dietAnalyticsRange*7;const arr=[];const base=new Date();base.setHours(0,0,0,0);for(let i=0;i<n;i++){const d=new Date(base);d.setDate(d.getDate()-i);arr.push(dk(d));}return arr;},[dietAnalyticsRange]);
-  const dietRangeData=useMemo(()=>{const keySet=new Set(dietRangeKeys);const byDay={};dietLog.forEach(e=>{if(!keySet.has(e.date))return;const day=byDay[e.date]||(byDay[e.date]={});Object.keys(e.nutr||{}).forEach(k=>{const v=e.nutr[k];if(v===null||v===undefined)return;day[k]=(day[k]||0)+v*(+e.qty||0);});});return byDay;},[dietLog,dietRangeKeys]);
-  const dietLoggedDays=useMemo(()=>Object.keys(dietRangeData).length,[dietRangeData]);
-  const dietAvg=(id)=>{const vals=Object.values(dietRangeData).filter(d=>d[id]!==undefined);if(!vals.length)return{avg:null,n:0};return{avg:vals.reduce((s,d)=>s+d[id],0)/vals.length,n:vals.length};};
-  const dietTrendSeries=useMemo(()=>{const keys=[...dietRangeKeys].reverse();return keys.map(k=>{const d=dietRangeData[k];const v=d&&d[dietTrendVar]!==undefined?d[dietTrendVar]:null;const dt=pd(k);return{day:`${dt.getMonth()+1}/${dt.getDate()}`,date:k,v:v===null?null:Math.round(v*10)/10};});},[dietRangeKeys,dietRangeData,dietTrendVar]);
-  const dietTrendMax=useMemo(()=>{let mx=0;dietTrendSeries.forEach(p=>{if(p.v!==null&&p.v>mx)mx=p.v;});const tg=dietTargets[dietTrendVar];if(tg>mx)mx=tg;return mx;},[dietTrendSeries,dietTargets,dietTrendVar]);
-  // Build editor drafts (strings for inputs; blank = not provided).
-  const makeFoodDraft=(f)=>{const nutr={};if(f&&f.nutr)Object.keys(f.nutr).forEach(k=>{nutr[k]=String(f.nutr[k]);});return{mode:"food",id:f?f.id:null,name:f?f.name:"",brand:f?(f.brand||""):"",category:f?(f.category||"food"):"food",serving:{label:f?((f.serving||{}).label||""):"",grams:f?String((f.serving||{}).grams||""):""},nutr,expand:{0:true},createdAt:f?f.createdAt:null};};
-  const makeIngDraft=()=>({name:"",brand:"",serving:{label:"",grams:""},amount:"",nutr:{},expand:{0:true}});
-  // ── Nutrition-label scanner: lazy-load OCR, run it, open the New Food form prefilled ──
-  const loadTesseract=()=>new Promise((res,rej)=>{if(typeof window!=="undefined"&&window.Tesseract)return res(window.Tesseract);if(typeof document==="undefined")return rej(new Error("no-doc"));
-    const urls=["https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js","https://unpkg.com/tesseract.js@5/dist/tesseract.min.js"];
-    const tryLoad=i=>{if(i>=urls.length)return rej(new Error("Couldn't load the scanner. Check your connection and try again."));const sc=document.createElement("script");sc.src=urls[i];sc.async=true;sc.onload=()=>window.Tesseract?res(window.Tesseract):tryLoad(i+1);sc.onerror=()=>tryLoad(i+1);document.head.appendChild(sc);};
-    tryLoad(0);});
-  const scanOpenResult=(parsed,img,meal,text)=>{const nutr={};Object.keys(parsed.nutr||{}).forEach(k=>{nutr[k]=String(parsed.nutr[k]);});setFoodEditor({mode:"food",id:null,name:"",brand:"",category:"food",serving:{label:parsed.serving.label||"",grams:(parsed.serving.grams!==""&&parsed.serving.grams!=null)?String(parsed.serving.grams):""},nutr,expand:{0:true,1:Object.keys(nutr).some(k=>NUT_BY_ID[k]&&NUT_BY_ID[k].group===1)},createdAt:null,scanImage:img,scanText:text||"",_meal:meal||null});setScanner(null);};
-  const scanRunOcr=async(img,meal)=>{setScanner(s=>({...(s||{}),phase:"processing",image:img,meal:meal,progress:0,error:""}));try{
-    const T=await loadTesseract();
-    const proc=await preprocessForOCR(img).catch(()=>img);
-    const logger=m=>{if(!m)return;setScanner(s=>{if(!s||s.phase!=="processing")return s;const st=(m.status||"");const prog=Math.round((m.progress||0)*100);const msg=/recogn/i.test(st)?"Reading the label":/(load|init|download|fetch)/i.test(st)?"Preparing scanner (first run downloads the engine)":s.statusMsg;return{...s,progress:prog,statusMsg:msg};});};
-    let text="";
-    if(T.createWorker){
-      const worker=await T.createWorker("eng",1,{logger});
-      try{try{await worker.setParameters({tessedit_pageseg_mode:"6",preserve_interword_spaces:"1"});}catch(e){}const rr=await worker.recognize(proc);text=(rr&&rr.data&&rr.data.text)||"";}
-      finally{try{await worker.terminate();}catch(e){}}
-    }else{const rr=await T.recognize(proc,"eng",{logger});text=(rr&&rr.data&&rr.data.text)||"";}
-    const parsed=parseNutritionLabel(text);
-    const found=Object.keys(parsed.nutr||{}).length;
-    if(found===0&&!parsed.serving.grams){setScanner(s=>({...(s||{}),phase:"error",image:img,error:"Nothing readable was found on that image.",scanText:text}));return;}
-    scanOpenResult(parsed,img,meal,text);
-  }catch(e){setScanner(s=>({...(s||{}),phase:"error",image:img,error:String((e&&e.message)||e)}));}};
-  useEffect(()=>{
-    if(!(scanner&&scanner.phase==="camera"))return;
-    let cancelled=false;
-    (async()=>{try{
-      if(typeof navigator==="undefined"||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){setScanner(s=>s?{...s,phase:"nocam"}:s);return;}
-      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}}});
-      if(cancelled){stream.getTracks().forEach(t=>t.stop());return;}
-      scanStreamRef.current=stream;
-      if(scanVideoRef.current){scanVideoRef.current.srcObject=stream;const pr=scanVideoRef.current.play();if(pr&&pr.catch)pr.catch(()=>{});}
-    }catch(e){setScanner(s=>s?{...s,phase:"nocam",error:String((e&&e.message)||e)}:s);}})();
-    return()=>{cancelled=true;if(scanStreamRef.current){scanStreamRef.current.getTracks().forEach(t=>t.stop());scanStreamRef.current=null;}};
-  },[scanner&&scanner.phase]);
-  const makeRecipeDraft=(f)=>({mode:"recipe",id:f?f.id:null,name:f?f.name:"",brand:f?(f.brand||""):"",ingredients:f&&f.ingredients?f.ingredients.map(i=>({foodId:i.foodId,grams:String(i.grams)})):[{foodId:"",grams:""}],servings:f?String(f.servings||1):"1",cookedWeight:f&&f.cookedWeight?String(f.cookedWeight):"",servingLabel:f?(f.servingLabel||"serving"):"serving",createdAt:f?f.createdAt:null});
-  const dietDay=diet[dietDate]||{calories:0,protein:0,carbs:0,fat:0,water:0};
-  const setDietMetric=(key,val)=>setDiet(p=>({...p,[dietDate]:{calories:0,protein:0,carbs:0,fat:0,water:0,...(p[dietDate]||{}),[key]:Math.max(0,val)}}));
-  const addDietMetric=(key,delta)=>setDietMetric(key,(dietDay[key]||0)+delta);
-  // Resolve whichever unit the user typed into grams — the single source of truth for scaling.
-  // Gram mode: the number as typed. Serving mode: servings x grams-per-serving.
-  const dietAddGrams=(a)=>{
-    if(!a)return 0;
-    if(a.unit==="srv"){
-      const n=parseFloat(a.servings)||0, per=parseFloat(a.servingSize)||0;
-      return n>0&&per>0?Math.round(n*per*10)/10:0;
-    }
-    return parseFloat(a.grams)||0;
-  };
-  const commitDietAdd=()=>{
-    const cals=parseFloat(dietAdd.calories)||0,p=parseFloat(dietAdd.protein)||0,c=parseFloat(dietAdd.carbs)||0,f=parseFloat(dietAdd.fat)||0;
-    // Serving mode: N servings x grams-per-serving. Gram mode: grams as typed.
-    const grams=dietAddGrams(dietAdd);
-    if(cals===0&&p===0&&c===0&&f===0)return; // nothing to log
-    const name=(dietAdd.name||"").trim()||"Quick add";
-    const entry={id:uid(),name,grams,calories:cals,protein:p,carbs:c,fat:f,t:Date.now()};
-    setDiet(prev=>{
-      const cur=prev[dietDate]||{calories:0,protein:0,carbs:0,fat:0,water:0};
-      return{...prev,[dietDate]:{...cur,calories:Math.max(0,(cur.calories||0)+cals),protein:Math.max(0,(cur.protein||0)+p),carbs:Math.max(0,(cur.carbs||0)+c),fat:Math.max(0,(cur.fat||0)+f),entries:[...(cur.entries||[]),entry]}};
-    });
-    // Save to personal food database (dedupe by name; keep the first serving as the per-gram reference)
-    if(grams>0&&name!=="Quick add"){
-      const srvSize=parseFloat(dietAdd.servingSize)||(dietAdd.unit==="srv"?grams/Math.max(1,parseFloat(dietAdd.servings)||1):0);
-      const srvLabel=(dietAdd.servingLabel||"serving").trim()||"serving";
-      setFoodDB(prev=>prev.find(x=>x.name.toLowerCase()===name.toLowerCase())?prev:[...prev,{id:uid(),name,grams,calories:cals,protein:p,carbs:c,fat:f,createdAt:Date.now(),tags:[],
-        ...(srvSize>0?{servingSize:Math.round(srvSize*10)/10,servingLabel:srvLabel}:{})}]);
-    }
-    setDietAdd({name:"",grams:"",calories:"",protein:"",carbs:"",fat:"",unit:dietAdd.unit,servings:"",servingSize:"",servingLabel:"serving"});
-  };
-  // Update a diet-add field; when the name matches a saved food, auto-scale macros off the
-  // EFFECTIVE grams (typed grams, or servings x grams-per-serving).
-  const onDietField=(field,value)=>setDietAdd(prev=>{
-    const next={...prev,[field]:value};
-    const match=foodDB.find(x=>x.name.toLowerCase()===(next.name||"").trim().toLowerCase());
-    // Picking a saved food adopts its serving definition so "2 servings" means something.
-    if(field==="name"&&match){
-      if(match.servingSize>0){next.servingSize=String(match.servingSize);next.servingLabel=match.servingLabel||"serving";}
-      else if(match.grams>0&&!next.servingSize){next.servingSize=String(match.grams);next.servingLabel=match.servingLabel||"serving";}
-    }
-    if(["name","grams","unit","servings","servingSize"].includes(field)){
-      const g=dietAddGrams(next);
-      if(match&&match.grams>0&&g>0){const s=k=>String(Math.round((match[k]/match.grams)*g*10)/10);next.calories=s("calories");next.protein=s("protein");next.carbs=s("carbs");next.fat=s("fat");}
-    }
-    return next;
-  });
-  const deleteFood=(id)=>setFoodDB(prev=>prev.filter(x=>x.id!==id));
-  const duplicateFood=(food)=>{const copy={...food,id:uid(),name:`${food.name} (copy)`,createdAt:Date.now(),tags:[...(food.tags||[])]};setFoodDB(prev=>[...prev,copy]);openEditFood(copy);};
-  const openEditFood=(f)=>setEditFood({id:f.id,name:f.name,grams:String(f.grams),calories:String(f.calories),protein:String(f.protein),carbs:String(f.carbs),fat:String(f.fat),tagsStr:(f.tags||[]).join(", ")});
-  const saveEditFood=(edited)=>{const tags=(edited.tagsStr||"").split(",").map(t=>t.trim()).filter(Boolean);setFoodDB(prev=>prev.map(f=>f.id===edited.id?{...f,name:(edited.name||"").trim()||f.name,grams:parseFloat(edited.grams)||f.grams,calories:parseFloat(edited.calories)||0,protein:parseFloat(edited.protein)||0,carbs:parseFloat(edited.carbs)||0,fat:parseFloat(edited.fat)||0,tags}:f));setEditFood(null);};
-  // Per-food usage statistics derived from every logged entry.
-  const foodStats=useMemo(()=>{const s={};Object.values(diet).forEach(day=>{(day.entries||[]).forEach(e=>{const key=(e.name||"").toLowerCase();if(!s[key])s[key]={count:0,last:0,first:Infinity,gramsSum:0,gramsMax:0,calSum:0,logs:[]};const o=s[key];o.count++;o.last=Math.max(o.last,e.t||0);if(e.t)o.first=Math.min(o.first,e.t);o.gramsSum+=e.grams||0;o.gramsMax=Math.max(o.gramsMax,e.grams||0);o.calSum+=e.calories||0;o.logs.push({t:e.t||0,grams:e.grams||0,calories:e.calories||0});});});Object.values(s).forEach(o=>{o.avgServing=o.count?Math.round(o.gramsSum/o.count):0;o.avgCal=o.count?Math.round(o.calSum/o.count):0;o.logs.sort((a,b)=>b.t-a.t);});return s;},[diet]);
-  const statFor=(name)=>foodStats[(name||"").toLowerCase()]||null;
-  const typicalServing=(food)=>{const st=statFor(food.name);return st&&st.avgServing>0?st.avgServing:food.grams;};
-  const toggleFav=(id)=>setFavFoods(p=>p.includes(id)?p.filter(x=>x!==id):[...p,id]);
-  const logFoodScaled=(food,gramsRaw)=>{const g=parseFloat(gramsRaw)||food.grams||0;if(g<=0)return;const r=food.grams>0?g/food.grams:1;const rnd=(n,d=0)=>{const m=Math.pow(10,d);return Math.round(n*m)/m;};const cal=rnd(food.calories*r),p=rnd(food.protein*r,1),c=rnd(food.carbs*r,1),f=rnd(food.fat*r,1);const entry={id:uid(),name:food.name,grams:g,calories:cal,protein:p,carbs:c,fat:f,t:Date.now()};setDiet(prev=>{const cur=prev[dietDate]||{calories:0,protein:0,carbs:0,fat:0,water:0};return{...prev,[dietDate]:{...cur,calories:Math.max(0,(cur.calories||0)+cal),protein:Math.max(0,(cur.protein||0)+p),carbs:Math.max(0,(cur.carbs||0)+c),fat:Math.max(0,(cur.fat||0)+f),entries:[...(cur.entries||[]),entry]}};});setPickFood(null);setPickGrams("");setDietSearch("");};
-  const findFood=(rawName)=>{const n=(rawName||"").trim().toLowerCase();if(!n)return null;return foodDB.find(f=>f.name.toLowerCase()===n)||foodDB.find(f=>f.name.toLowerCase().startsWith(n))||foodDB.find(f=>f.name.toLowerCase().includes(n))||foodDB.find(f=>(f.tags||[]).some(t=>t.toLowerCase()===n));};
-  // ── Meals (reusable) ──
-  const scaleFood=(food,grams)=>{const g=parseFloat(grams)||food.grams||0;const r=food.grams>0?g/food.grams:1;const rnd=(n,d=0)=>{const m=Math.pow(10,d);return Math.round(n*m)/m;};return{name:food.name,grams:g,calories:rnd(food.calories*r),protein:rnd(food.protein*r,1),carbs:rnd(food.carbs*r,1),fat:rnd(food.fat*r,1)};};
-  const addFoodToMeal=(food)=>setMealBuilder(p=>p?{...p,items:[...p.items,scaleFood(food,typicalServing(food))]}:p);
-  const removeMealItem=(idx)=>setMealBuilder(p=>p?{...p,items:p.items.filter((_,i)=>i!==idx)}:p);
-  const setMealItemGrams=(idx,grams)=>setMealBuilder(p=>{if(!p)return p;const items=p.items.map((it,i)=>{if(i!==idx)return it;const food=findFood(it.name)||{grams:it.grams,calories:it.calories,protein:it.protein,carbs:it.carbs,fat:it.fat,name:it.name};const per=food.grams>0?food.grams:it.grams;const base=findFood(it.name)||{...it,grams:per};return scaleFood(base,grams);});return{...p,items};});
-  const saveMeal=()=>{const b=mealBuilder;if(!b||!b.name.trim()||b.items.length===0){setMealBuilder(null);return;}setMeals(prev=>{if(b.id)return prev.map(m=>m.id===b.id?{...m,name:b.name.trim(),items:b.items}:m);return[...prev,{id:uid(),name:b.name.trim(),items:b.items,createdAt:Date.now()}];});setMealBuilder(null);setMealSearch("");};
-  const deleteMeal=(id)=>setMeals(prev=>prev.filter(m=>m.id!==id));
-  const mealTotals=(m)=>(m.items||[]).reduce((s,it)=>({calories:s.calories+(it.calories||0),protein:s.protein+(it.protein||0),carbs:s.carbs+(it.carbs||0),fat:s.fat+(it.fat||0),grams:s.grams+(it.grams||0)}),{calories:0,protein:0,carbs:0,fat:0,grams:0});
-  const logMeal=(m)=>{const t=mealTotals(m);const entry={id:uid(),name:m.name,grams:Math.round(t.grams),calories:Math.round(t.calories),protein:Math.round(t.protein*10)/10,carbs:Math.round(t.carbs*10)/10,fat:Math.round(t.fat*10)/10,t:Date.now(),mealId:m.id};setDiet(prev=>{const cur=prev[dietDate]||{calories:0,protein:0,carbs:0,fat:0,water:0};return{...prev,[dietDate]:{...cur,calories:(cur.calories||0)+entry.calories,protein:(cur.protein||0)+entry.protein,carbs:(cur.carbs||0)+entry.carbs,fat:(cur.fat||0)+entry.fat,entries:[...(cur.entries||[]),entry]}};});};
-  // ── One-click repeat: re-log a meal-group from a previous day onto the selected day ──
-  const mealOfTime=t=>{const h=new Date(t||Date.now()).getHours();return h<11?"Breakfast":h<16?"Lunch":h<21?"Dinner":"Snack";};
-  const yesterdayMeals=useMemo(()=>{const y=pd(dietDate);y.setDate(y.getDate()-1);const yk=dk(y);const ents=(diet[yk]||{}).entries||[];const g={};ents.forEach(e=>{(g[mealOfTime(e.t)]=g[mealOfTime(e.t)]||[]).push(e);});return g;},[diet,dietDate]);
-  const repeatMealGroup=(items)=>{const add=items.reduce((s,e)=>({calories:s.calories+(e.calories||0),protein:s.protein+(e.protein||0),carbs:s.carbs+(e.carbs||0),fat:s.fat+(e.fat||0)}),{calories:0,protein:0,carbs:0,fat:0});const now2=Date.now();const cloned=items.map((e,i)=>({...e,id:uid(),t:now2+i}));setDiet(prev=>{const cur=prev[dietDate]||{calories:0,protein:0,carbs:0,fat:0,water:0};return{...prev,[dietDate]:{...cur,calories:(cur.calories||0)+add.calories,protein:(cur.protein||0)+add.protein,carbs:(cur.carbs||0)+add.carbs,fat:(cur.fat||0)+add.fat,entries:[...(cur.entries||[]),...cloned]}};});};
-  // Quick Add: parse lines like "Chicken 220" (one per line) and log each against the food database.
-  const commitQuickLog=()=>{
-    const lines=(quickLog||"").split("\n").map(l=>l.trim()).filter(Boolean);
-    if(!lines.length)return;
-    const unmatched=[];let logged=0;
-    lines.forEach(line=>{
-      const gm=line.match(/\s(\d+(?:\.\d+)?)\s*g?$/i);
-      let grams=null,name=line;
-      if(gm){grams=parseFloat(gm[1]);name=line.slice(0,gm.index).trim();}
-      const food=findFood(name);
-      if(food){logFoodScaled(food,grams||typicalServing(food));logged++;}
-      else unmatched.push(name);
-    });
-    if(unmatched.length)setQuickLogMsg(`Not in your database yet: ${unmatched.join(", ")}. Add ${unmatched.length>1?"them":"it"} below first, then quick-add.`);
-    else setQuickLogMsg("");
-    if(logged>0&&!unmatched.length)setQuickLog("");
-  };
-  const dietFoodList=useMemo(()=>{const q=dietSearch.trim().toLowerCase();const matchQ=f=>f.name.toLowerCase().includes(q)||(f.tags||[]).some(t=>t.toLowerCase().includes(q));if(q)return foodDB.filter(matchQ);if(dietFoodTab==="favorites")return foodDB.filter(f=>favFoods.includes(f.id));if(dietFoodTab==="frequent")return[...foodDB].filter(f=>statFor(f.name)).sort((a,b)=>(statFor(b.name)?.count||0)-(statFor(a.name)?.count||0));return[...foodDB].sort((a,b)=>(statFor(b.name)?.last||0)-(statFor(a.name)?.last||0));},[foodDB,dietSearch,dietFoodTab,favFoods,foodStats]);
-  // Weekly nutrition report + consistency
-  const dietInsights=useMemo(()=>{const days=[];for(let i=0;i<7;i++){const d=new Date();d.setDate(d.getDate()-i);const day=diet[dk(d)];if(day)days.push({day});}const logged=days.filter(x=>((x.day.calories||0)+(x.day.protein||0))>0);const n=logged.length||1;const sum=f=>logged.reduce((s,x)=>s+(x.day[f]||0),0);const avg={calories:Math.round(sum("calories")/n),protein:Math.round(sum("protein")/n),carbs:Math.round(sum("carbs")/n),fat:Math.round(sum("fat")/n),water:Math.round(sum("water")/n)};const g=dietGoals;const proteinHit=logged.filter(x=>(x.day.protein||0)>=(g.protein||0)*0.95).length;const calWithin=logged.filter(x=>{const c=x.day.calories||0;return c>=(g.calories||0)*0.85&&c<=(g.calories||0)*1.1;}).length;const waterHit=logged.filter(x=>(x.day.water||0)>=(g.water||0)*0.95).length;const consistency=logged.length?Math.round((proteinHit+calWithin+waterHit)/(logged.length*3)*100):0;let hi=null,lo=null;logged.forEach(x=>{if(!hi||(x.day.calories||0)>hi.day.calories)hi=x;if(!lo||(x.day.calories||0)<lo.day.calories)lo=x;});const fc={};days.forEach(x=>(x.day.entries||[]).forEach(e=>{fc[e.name]=(fc[e.name]||0)+1;}));const mostLogged=Object.entries(fc).sort((a,b)=>b[1]-a[1]).slice(0,3);return{loggedCount:logged.length,avg,consistency,proteinHit,calWithin,waterHit,hi,lo,mostLogged};},[diet,dietGoals]);
-  const foodTrends=useMemo(()=>{const now2=Date.now(),m30=now2-30*864e5,m60=now2-60*864e5;const cur={},prev={};Object.values(diet).forEach(day=>(day.entries||[]).forEach(e=>{if(!e.t)return;if(e.t>=m30)cur[e.name]=(cur[e.name]||0)+1;else if(e.t>=m60)prev[e.name]=(prev[e.name]||0)+1;}));const names=new Set([...Object.keys(cur),...Object.keys(prev)]);const trends=[];names.forEach(nm=>{const c=cur[nm]||0,p=prev[nm]||0;if(c+p<3)return;const pct=p>0?Math.round((c-p)/p*100):(c>0?100:0);if(pct!==0)trends.push({name:nm,pct});});trends.sort((a,b)=>Math.abs(b.pct)-Math.abs(a.pct));return trends.slice(0,4);},[diet]);
-  const deleteDietEntry=(id)=>{
-    setDiet(prev=>{
-      const cur=prev[dietDate];if(!cur||!cur.entries)return prev;
-      const e=cur.entries.find(x=>x.id===id);if(!e)return prev;
-      return{...prev,[dietDate]:{...cur,calories:Math.max(0,(cur.calories||0)-(e.calories||0)),protein:Math.max(0,(cur.protein||0)-(e.protein||0)),carbs:Math.max(0,(cur.carbs||0)-(e.carbs||0)),fat:Math.max(0,(cur.fat||0)-(e.fat||0)),entries:cur.entries.filter(x=>x.id!==id)}};
-    });
-  };
   // Reorder the day's focus tasks (active ones first, in new order; completed kept after).
   const reorderFocus=(ids)=>setFocusByDate(prev=>{
     const list=prev[vk]||[];const idSet=new Set(ids);const byId={};list.forEach(t=>{byId[t.id]=t;});
@@ -3279,12 +2817,6 @@ ${body}
     return{exercises,score,scoreParts,hasData:withHistory.length>0};
   },[wHist,strRange,exMeta,bwLog,splits]);
 
-  /* ─── HEALTH: Nutrition history for the grouped bar chart ─── */
-  const nutritionRows=useMemo(()=>{
-    const cut=nutriRange==="all"?null:new Date(Date.now()-parseInt(nutriRange)*86400000);
-    return Object.entries(diet).map(([date,v])=>({date,label:fd(date),calories:v.calories||0,protein:v.protein||0,carbs:v.carbs||0,fat:v.fat||0,water:v.water||0}))
-      .filter(r=>!cut||pd(r.date)>=cut).sort((a,b)=>pd(a.date)-pd(b.date));
-  },[diet,nutriRange]);
   const fmtTime=s=>{const h=Math.floor(s/3600),m=Math.floor((s%3600)/60),sec=s%60;return h>0?`${h}:${String(m).padStart(2,"0")}:${String(sec).padStart(2,"0")}`:`${m}:${String(sec).padStart(2,"0")}`;};
   const fmtDur=(sec,fmt)=>fmt==="s"?`${sec}s`:fmtTime(sec||0);
   const fmtSet=(s,meta)=>{if(!s)return "—";if(meta.mode==="time")return fmtDur(s.sec||0,meta.timeFmt);const w=s.w||0,r=s.r||0;switch(meta.wtype){case"bw":return `BW×${r}`;case"bwplus":return `BW+${w}×${r}`;case"bwminus":return `BW−${w}×${r}`;default:return `${w}×${r}`;}};
@@ -3744,10 +3276,6 @@ ${body}
     const sleepSeries=days.map(d=>({label:shortLbl(d),value:(typeof sleepLog[dk(d)]==="number"?sleepLog[dk(d)]:null)})).filter(s=>s.value!=null);
     if(sleepSeries.length){const sAvg=Math.round(sleepSeries.reduce((a,s)=>a+s.value,0)/sleepSeries.length);
       groups.push({domain:"Sleep",slides:[{key:"sleep-score",title:"Sleep Score",subtitle:W.full,kind:"metric",metric:sAvg,metricLabel:"average",series:sample(sleepSeries),accent:C.blue||"#60A5FA",prompt:"How did sleep track with your energy and completion?"}]});}
-    // Nutrition
-    if(dietEnabled){const calDays=days.map(d=>(diet[dk(d)]||{}).calories||0).filter(c=>c>0);
-      if(calDays.length){const avgCal=Math.round(calDays.reduce((a,b)=>a+b,0)/calDays.length);
-        groups.push({domain:"Nutrition",slides:[{key:"nutrition-cal",title:"Calories",subtitle:W.full,kind:"metric",metric:avgCal,unit:" kcal",metricLabel:`avg · goal ${dietGoals.calories||0}`,delta:dietGoals.calories?avgCal-dietGoals.calories:null,deltaUnit:" kcal",periodWord:W.word,accent:C.orange||"#FF9F0A",prompt:`Were you fueling for your goals this ${W.word}?`}]});}}
     // Finances
     const wh=(worthHistory||[]).filter(pt=>inRange(pt.date));
     if(wh.length)groups.push({domain:"Finances",slides:[
@@ -3956,7 +3484,7 @@ ${body}
   const deleteGoalEdit=()=>{if(!editGoal)return;const{kind,goal}=editGoal;if(kind==="weekly")setWGoals(p=>p.filter(g=>g.id!==goal.id));else removeGoal(goal.id);setEditGoal(null);};
 
   /* ─── Footer page navigation with swipe ─── */
-  const pageOrder=["today","groups","analytics","goals","career","diet","workout","budget"];
+  const pageOrder=["today","groups","analytics","goals","career","workout","budget"];
   const curPage=menuTab||tab||"today";
   const goPage=(key)=>{
     const from=pageOrder.indexOf(curPage),to=pageOrder.indexOf(key);
@@ -4511,7 +4039,7 @@ ${body}
     </div>);
   };
 
-  const mainTabs=[{k:"today",l:"Today",i:Icons.today},{k:"groups",l:"Journal",i:Icons.journal},{k:"analytics",l:"Analytics",i:Icons.analytics},{k:"goals",l:"Goals",i:Icons.goals},{k:"career",l:"Career",i:Icons.career},{k:"diet",l:"Diet",i:Icons.diet},{k:"workout",l:"Health",i:Icons.workout},{k:"budget",l:"Budget",i:Icons.budget}];
+  const mainTabs=[{k:"today",l:"Today",i:Icons.today},{k:"groups",l:"Journal",i:Icons.journal},{k:"analytics",l:"Analytics",i:Icons.analytics},{k:"goals",l:"Goals",i:Icons.goals},{k:"career",l:"Career",i:Icons.career},{k:"workout",l:"Health",i:Icons.workout},{k:"budget",l:"Budget",i:Icons.budget}];
 
   /* ─── Analytics: on-graph value labels (declutters automatically on longer ranges) ─── */
   const anLabel=(count,unit,color)=>(props)=>{const {x,y,value,index}=props;if(value==null||x==null||y==null)return null;const step=count<=8?1:count<=16?2:count<=31?3:Math.ceil(count/9);if(index%step!==0&&index!==count-1)return null;return <text x={x} y={y-7} textAnchor="middle" fontSize={9} fontWeight={700} fill={color}>{value}{unit||""}</text>;};
@@ -4823,10 +4351,8 @@ ${body}
   color:selD?"#fff":cp>0?L.num:C.text}}>{i+1}</div>);})}</div>
         </div>}
         {/* Today at a Glance — compact, lives in the sticky header so it stays visible while scrolling */}
-        {(()=>{const tk=vk;const dd=diet[tk]||{};const calEaten=Math.round(dd.calories||0),calGoal=dietGoals.calories||0;const water=Math.round(dd.water||0),waterGoal=dietGoals.water||0;const wkT=wHist.filter(w=>w.date===tk);const splits=[...new Set(wkT.map(w=>w.split))];const workedOut=splits.length>0;const wVal=workedOut?(splits.length>1?`${splits.length}×`:(splits[0].charAt(0).toUpperCase()+splits[0].slice(1))):"—";const daySleep=(typeof sleepLog[tk]==="number"?sleepLog[tk]:null);const goDiet=()=>{setMenuTab("workout");setGView("diet");setTab(null);};const tiles=[
+        {(()=>{const tk=vk;const wkT=wHist.filter(w=>w.date===tk);const splits=[...new Set(wkT.map(w=>w.split))];const workedOut=splits.length>0;const wVal=workedOut?(splits.length>1?`${splits.length}×`:(splits[0].charAt(0).toUpperCase()+splits[0].slice(1))):"—";const daySleep=(typeof sleepLog[tk]==="number"?sleepLog[tk]:null);const tiles=[
           {k:"tasks",l:"Tasks",v:`${dayPct}%`,c:pC(dayPct),pct:dayPct,go:null},
-          ...(dietEnabled?[{k:"food",l:"Eaten",v:`${calEaten}`,c:MACRO.calories.color,pct:calGoal?Math.min(100,calEaten/calGoal*100):0,go:goDiet},
-          {k:"water",l:"Water",v:`${water}`,c:MACRO.water.color,pct:waterGoal?Math.min(100,water/waterGoal*100):0,go:goDiet}]:[]),
           {k:"workout",l:"Workout",v:wVal,c:workedOut?C.green:C.textDim,pct:workedOut?100:0,go:()=>{setMenuTab("workout");setGView("workouts");setTab(null);}},
           {k:"sleep",l:"Sleep",v:(daySleep==null?"—":String(daySleep)),c:sleepColor(daySleep),pct:daySleep==null?0:Math.min(100,daySleep),go:()=>{setMenuTab("workout");setGView("progress");setTab(null);setTimeout(()=>{const el=document.getElementById("sleep-card");if(el)el.scrollIntoView({behavior:"smooth",block:"center"});},300);}},
         ];return(
@@ -5563,14 +5089,6 @@ ${body}
             </div>}
           </>);})()}
 
-          {/* ═══ NUTRITION SUMMARY — 7-day averages vs goals ═══ */}
-          {(()=>{let days=0,cal=0,p=0,c=0,f=0;for(let i=0;i<7;i++){const dd=new Date();dd.setDate(dd.getDate()-i);const day=diet[dk(dd)];if(day&&((day.calories||0)+(day.protein||0)+(day.carbs||0)+(day.fat||0))>0){days++;cal+=day.calories||0;p+=day.protein||0;c+=day.carbs||0;f+=day.fat||0;}}if(days===0)return null;const A={calories:Math.round(cal/days),protein:Math.round(p/days),carbs:Math.round(c/days),fat:Math.round(f/days)};return(<>
-            <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}><div style={{width:8,height:8,borderRadius:2,background:MACRO.calories.color}}/><span style={{fontSize:12,fontWeight:800,color:MACRO.calories.color,textTransform:"uppercase",letterSpacing:"0.1em"}}>Nutrition Summary</span><span style={{fontSize:9,color:C.textDim,fontFamily:FN.m}}>{days}-day avg</span></div>
-            <div style={{...card,marginBottom:18}}>
-              {["calories","protein","carbs","fat"].map(k=>{const goal=dietGoals[k]||0;const val=A[k];const pct=goal?Math.min(100,Math.round(val/goal*100)):0;return(<div key={k} style={{marginBottom:12}}><div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}><span style={{fontSize:11,fontWeight:700,color:MACRO[k].color,textTransform:"uppercase",letterSpacing:"0.04em"}}>{MACRO[k].label}</span><span style={{fontSize:11,fontFamily:FN.m,color:C.text}}>{val}<span style={{color:C.textDim}}> / {goal} {MACRO[k].unit}</span></span></div><div style={{height:6,background:C.surfaceDim,borderRadius:3,overflow:"hidden"}}><div style={{height:"100%",width:`${pct}%`,background:MACRO[k].color,borderRadius:3,transition:"width 0.4s ease"}}/></div></div>);})}
-            </div>
-          </>);})()}
-
           {/* ═══ 5 · INSIGHTS ═══ */}
           <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:12,marginTop:4}}>
             <div style={{width:9,height:9,borderRadius:3,background:C.accent}}/>
@@ -5708,7 +5226,7 @@ ${body}
               </div>
             </div>
           )}
-          {/* Shared scrolling calendar for the whole Goals tab — same strip as Diet / Workouts.
+          {/* Shared scrolling calendar for the whole Goals tab — same strip as Workouts.
               Shows the real week + month boundaries so you can see exactly when things reset. */}
           {(()=>{const days=[];
             for(let i=-20;i<=6;i++){const d=new Date();d.setDate(d.getDate()+i);
@@ -6313,7 +5831,10 @@ ${body}
                 const cellBox=(w,sticky,bg)=>({width:w,flexShrink:0,borderRight:`1px solid ${C.hairline}`,...(sticky?{position:"sticky",left:0,zIndex:1,background:bg}:{})});
                 const inp2={width:"100%",boxSizing:"border-box",background:"transparent",border:"none",outline:"none",color:C.text,fontSize:12.5,fontFamily:FN.b,padding:"10px 9px"};
                 const q=careerSearch.trim().toLowerCase();
-                const displayRecs=q?cur.records.filter(r=>cols.some(c=>String(r.cells[c.id]||"").toLowerCase().includes(q))):cur.records;
+                const activeCompany=careerCompanyFilter&&m.company?careerCompanyFilter:null;
+                let baseRecs=cur.records;
+                if(activeCompany)baseRecs=baseRecs.filter(r=>String((r.cells||{})[m.company.id]||"").trim()===activeCompany);
+                const displayRecs=q?baseRecs.filter(r=>cols.some(c=>String(r.cells[c.id]||"").toLowerCase().includes(q))):baseRecs;
                 const sortState=cur.sort;
                 return(<div>
                 {/* Track header */}
@@ -6339,7 +5860,38 @@ ${body}
                       </div></>}
                   </div>
                   <button onClick={()=>setCareerModal({kind:"track-edit",trackId:cur.id})} title="Columns & settings" style={{flexShrink:0,background:C.surfaceDim,border:`1px solid ${C.hairline}`,borderRadius:10,width:38,height:38,cursor:"pointer",color:C.textSec,display:"flex",alignItems:"center",justifyContent:"center"}}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+                  <button onClick={()=>setCareerModal({kind:"track-delete",trackId:cur.id})} title="Delete this track" style={{flexShrink:0,background:C.surfaceDim,border:`1px solid ${C.hairline}`,borderRadius:10,width:38,height:38,cursor:"pointer",color:C.red,display:"flex",alignItems:"center",justifyContent:"center"}}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
                 </div>
+                {/* Composition overview + filter — People vs Companies, with live counts */}
+                {(()=>{
+                  const compCol=m.company;const companyOf=r=>compCol?String((r.cells||{})[compCol.id]||"").trim():"";
+                  const counts={};cur.records.forEach(r=>{const cp=companyOf(r);if(cp)counts[cp]=(counts[cp]||0)+1;});
+                  const companyList=Object.entries(counts).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+                  const pills=[{k:"people",l:"People",n:cur.records.length},{k:"companies",l:"Companies",n:companyList.length}];
+                  return(<div style={{marginBottom:10}}>
+                    <div style={{display:"flex",gap:8,marginBottom:careerFilterMode==="companies"?10:0}}>
+                      {pills.map(p=>{const on=careerFilterMode===p.k;return(<button key={p.k} onClick={()=>setCareerFilterMode(p.k)} className="press" style={{flex:1,display:"flex",alignItems:"center",justifyContent:"center",gap:8,padding:"10px 0",borderRadius:11,border:`1px solid ${on?C.accent:C.hairline}`,background:on?C.accentSoft:C.surfaceDim,cursor:"pointer"}}>
+                        <span style={{fontSize:12.5,fontWeight:800,color:on?C.accent:C.textSec,fontFamily:FN.b}}>{p.l}</span>
+                        <span style={{fontSize:12.5,fontWeight:800,fontFamily:FN.m,color:on?C.accent:C.text,background:on?"transparent":C.surfaceHi,borderRadius:7,padding:on?0:"1px 8px"}}>{p.n}</span>
+                      </button>);})}
+                    </div>
+                    {careerFilterMode==="companies"&&<div style={{border:`1px solid ${C.hairline}`,borderRadius:12,overflow:"hidden"}}>
+                      {!compCol?<div style={{padding:"16px",textAlign:"center",fontSize:12,color:C.textDim}}>This track has no Company column.</div>
+                       :companyList.length===0?<div style={{padding:"16px",textAlign:"center",fontSize:12,color:C.textDim}}>No companies entered yet.</div>
+                       :companyList.map(([cp,n],i)=>{const active=careerCompanyFilter===cp;return(<button key={cp} onClick={()=>{setCareerCompanyFilter(active?null:cp);setCareerFilterMode("people");}} className="press" style={{display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",padding:"12px 14px",background:active?C.accentSoft:"transparent",border:"none",borderTop:i?`1px solid ${C.hairline}`:"none",cursor:"pointer"}}>
+                          <span style={{width:28,height:28,borderRadius:8,background:C.surfaceHi,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:800,color:C.textSec,flexShrink:0}}>{cp.slice(0,1).toUpperCase()}</span>
+                          <span style={{flex:1,minWidth:0,fontSize:13.5,fontWeight:600,color:C.text,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{cp}</span>
+                          <span style={{fontSize:11,fontWeight:800,fontFamily:FN.m,color:C.textDim}}>{n} {n===1?"contact":"contacts"}</span>
+                        </button>);})}
+                    </div>}
+                  </div>);
+                })()}
+                {careerFilterMode==="people"&&<>
+                {activeCompany&&<div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10,background:C.accentSoft,border:`1px solid ${C.accentMed}`,borderRadius:10,padding:"8px 12px"}}>
+                  <span style={{fontSize:11.5,fontWeight:700,color:C.accent}}>Company: {activeCompany}</span>
+                  <span style={{fontSize:11,fontWeight:800,fontFamily:FN.m,color:C.accent,opacity:0.85}}>{displayRecs.length}</span>
+                  <button onClick={()=>setCareerCompanyFilter(null)} style={{marginLeft:"auto",background:"transparent",border:"none",color:C.accent,cursor:"pointer",fontSize:11.5,fontWeight:700}}>Clear ✕</button>
+                </div>}
                 {/* Search + quick add */}
                 <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}>
                   <div style={{flex:1,display:"flex",alignItems:"center",gap:8,background:C.surfaceDim,border:`1px solid ${C.hairline}`,borderRadius:10,padding:"0 12px"}}>
@@ -6385,6 +5937,7 @@ ${body}
                   </div>
                 </div>
                 <div style={{fontSize:10.5,color:C.textDim,marginTop:8,textAlign:"center",lineHeight:1.5}}>Type into any cell · tap <b style={{color:C.textSec}}>›</b> to open a contact's detail page · <b style={{color:C.textSec}}>tap a column name</b> to rename · <b style={{color:C.textSec}}>▲▼</b> to sort.</div>
+                </>}
                 </div>);
               })()}
               {archivedTracks.length>0&&<div style={{marginTop:10,fontSize:11,color:C.textDim,textAlign:"center"}}>{archivedTracks.length} archived track{archivedTracks.length===1?"":"s"} · <span onClick={()=>setCareerModal({kind:"archived"})} style={{color:C.accent,cursor:"pointer",fontWeight:600}}>view</span></div>}
@@ -6435,7 +5988,7 @@ ${body}
         </div>}
 
         {/* ═══ CAREER EDITOR MODAL ═══ */}
-        <Overlay open={!!careerModal} onClose={()=>setCareerModal(null)} wide={!!careerModal&&careerModal.kind==="record"} title={!careerModal?"":careerModal.kind==="track-new"?"New Track":careerModal.kind==="track-edit"?"Track Settings":careerModal.kind==="archived"?"Archived Tracks":careerModal.kind==="record"?"Opportunity":careerModal.kind==="goal"?(careerModal.mode==="edit"?"Edit Career Goal":"New Career Goal"):""}>
+        <Overlay open={!!careerModal} onClose={()=>setCareerModal(null)} wide={!!careerModal&&careerModal.kind==="record"} title={!careerModal?"":careerModal.kind==="track-new"?"New Track":careerModal.kind==="track-edit"?"Track Settings":careerModal.kind==="archived"?"Archived Tracks":careerModal.kind==="track-delete"?"Delete Track":careerModal.kind==="record"?"Opportunity":careerModal.kind==="goal"?(careerModal.mode==="edit"?"Edit Career Goal":"New Career Goal"):""}>
           {careerModal&&(()=>{
             const lblMini={fontSize:10,fontWeight:700,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:6};
             const m=careerModal, d=careerDraft;
@@ -6454,6 +6007,15 @@ ${body}
                 <button onClick={()=>careerUpdTrack(t.id,{archived:false})} style={{...btnG,padding:"7px 12px",fontSize:11}}>Restore</button>
               </div>))}
             </div>);
+            if(m.kind==="track-delete"){const t=career.tracks.find(x=>x.id===m.trackId);if(!t)return(<div style={{fontSize:13,color:C.textDim}}>Track not found.</div>);return(<div>
+              <div style={{display:"flex",alignItems:"center",gap:11,padding:"13px 15px",marginBottom:14,borderRadius:12,background:C.surfaceDim,border:`1px solid ${C.hairline}`}}>
+                <span style={{fontSize:22}}>{t.icon}</span>
+                <div style={{minWidth:0}}><div style={{fontSize:15,fontWeight:700,color:C.text,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{t.name}</div><div style={{fontSize:11.5,color:C.textDim,marginTop:2}}>{t.records.length} {t.records.length===1?"contact":"contacts"} · {(t.columns||[]).length} columns</div></div>
+              </div>
+              <div style={{fontSize:13,color:C.textSec,lineHeight:1.6,marginBottom:18}}>This permanently deletes <b style={{color:C.text}}>{t.name}</b> and all {t.records.length} of its contacts. This can't be undone. To keep the data but hide the track, use <b style={{color:C.text}}>Archive</b> in Track Settings instead.</div>
+              <button onClick={()=>{careerDelTrack(t.id);setCareerModal(null);toast("Track deleted");}} className="press" style={{...btnB,width:"100%",background:C.red,boxShadow:"none"}}>Delete track permanently</button>
+              <button onClick={()=>setCareerModal(null)} className="press" style={{...btnG,width:"100%",marginTop:8}}>Cancel</button>
+            </div>);}
             // ── Opportunity detail page — a dedicated, sectioned workspace for one contact.
             //    Every field edits the SAME track record, so changes sync straight to Tracks + Master. ──
             if(m.kind==="record"){
@@ -6577,568 +6139,10 @@ ${body}
           </div>
         </div>}
 
-        {tab==="diet"&&<div className="tab-content">
-          {/* ═══ DIET HEADER ═══ */}
-          <div style={{display:"flex",alignItems:"flex-end",justifyContent:"space-between",marginBottom:14}}>
-            <div style={{fontSize:23,fontWeight:800,fontFamily:FN.h,color:C.text,letterSpacing:"-0.01em"}}>Diet</div>
-            <div style={{display:"flex",gap:8}}>
-              <button className="press" title="Food Library" onClick={()=>{setLibModal({meal:null});setLibBottom("library");setLibSearch("");}} style={{width:38,height:38,borderRadius:10,background:C.surface,border:`1px solid ${C.hairline}`,color:C.accent,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-              </button>
-            </div>
-          </div>
-          {/* internal Today / Analytics tabs */}
-          <div style={{display:"flex",gap:8,marginBottom:18,background:C.surfaceDim,borderRadius:12,padding:4,border:`1px solid ${C.hairline}`}}>
-            {[{k:"today",l:"Today"},{k:"analytics",l:"Analytics"}].map(p=>{const on=dietPane===p.k;return(<button key={p.k} onClick={()=>setDietPane(p.k)} className="press" style={{flex:1,padding:"10px 0",borderRadius:9,border:"none",background:on?C.accent:"transparent",color:on?C.btnText:C.textDim,fontSize:12.5,fontWeight:800,fontFamily:FN.b,cursor:"pointer",textTransform:"uppercase",letterSpacing:"0.05em",transition:"all 0.2s ease"}}>{p.l}</button>);})}
-          </div>
-
-          {/* ══════════════ TODAY PANE ══════════════ */}
-          {dietPane==="today"&&(()=>{
-            const today=dk(new Date());const isToday=dietDate===today;const sel=pd(dietDate);
-            const stepDay=(delta)=>{const d=pd(dietDate);d.setDate(d.getDate()+delta);const nk=dk(d);if(nk>today)return;setDietDate(nk);};
-            const days=[];{const base=new Date();base.setHours(0,0,0,0);for(let i=59;i>=0;i--){const d=new Date(base);d.setDate(d.getDate()-i);days.push(d);}}
-            const WD=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-            return(<div key="d-today" className="d-pane">
-              {/* date header + chevrons */}
-              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:8}}>
-                <button className="press" onClick={()=>stepDay(-1)} style={{background:"transparent",border:"none",color:C.textSec,fontSize:24,lineHeight:1,cursor:"pointer",padding:"0 6px"}}>‹</button>
-                <div style={{textAlign:"center"}}>
-                  <div style={{fontSize:14.5,fontWeight:800,color:C.text,fontFamily:FN.h}}>{isToday?"Today":sel.toLocaleDateString(undefined,{weekday:"long"})}</div>
-                  <div style={{fontSize:11,color:C.textDim,fontWeight:600,fontFamily:FN.m}}>{sel.toLocaleDateString(undefined,{month:"long",day:"numeric",year:"numeric"})}</div>
-                </div>
-                <button className="press" onClick={()=>stepDay(1)} disabled={isToday} style={{background:"transparent",border:"none",color:isToday?C.hairline:C.textSec,fontSize:24,lineHeight:1,cursor:isToday?"default":"pointer",padding:"0 6px"}}>›</button>
-              </div>
-              {/* scrollable day strip */}
-              <div ref={el=>{if(el&&!el._diInit){el._diInit=1;el.scrollLeft=el.scrollWidth;}}} className="hide-scroll" style={{display:"flex",gap:5,overflowX:"auto",padding:"2px 0 10px"}}>
-                {days.map(d=>{const kk=dk(d);const on=kk===dietDate;const td=kk===today;return(
-                  <button key={kk} onClick={()=>setDietDate(kk)} className="press" style={{flex:"0 0 auto",width:44,padding:"7px 0",borderRadius:11,border:`1px solid ${on?C.accent:C.hairline}`,background:on?C.accent:C.surface,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:2}}>
-                    <span style={{fontSize:9,fontWeight:700,color:on?C.btnText:C.textDim,fontFamily:FN.b,textTransform:"uppercase"}}>{WD[d.getDay()]}</span>
-                    <span style={{fontSize:15,fontWeight:800,color:on?C.btnText:C.text,fontFamily:FN.h,lineHeight:1}}>{d.getDate()}</span>
-                    <span style={{width:4,height:4,borderRadius:"50%",background:td?(on?C.btnText:C.accent):"transparent"}}/>
-                  </button>);})}
-              </div>
-
-              {/* ── nutrition dashboard (horizontal scroll) ── */}
-              <div className="hide-scroll" style={{display:"flex",gap:10,overflowX:"auto",padding:"2px 0 4px",marginBottom:16}}>
-                {dietDashVars.length===0&&<div style={{flex:1,padding:"20px 16px",textAlign:"center",color:C.textDim,fontSize:12,border:`1px dashed ${C.hairline}`,borderRadius:14}}>No metrics selected — tap the gear to choose what to track.</div>}
-                {dietDashVars.map(id=>{const n=NUT_BY_ID[id];if(!n)return null;const cons=dietDayTotals[id]||0;const tgt=dietTargets[id];const has=tgt>0;const pct=has?Math.min(100,Math.round(cons/tgt*100)):0;const left=has?tgt-cons:0;return(
-                  <div key={id} style={{flex:"0 0 auto",width:152,background:C.surface,border:`1px solid ${C.hairline}`,borderRadius:15,padding:"13px 14px"}}>
-                    <div style={{display:"flex",alignItems:"center",gap:7,marginBottom:9}}>{nutBadge(id,24)}<span style={{fontSize:12,fontWeight:700,color:C.text,fontFamily:FN.b,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{n.name}</span></div>
-                    <div style={{display:"flex",alignItems:"baseline",gap:4,marginBottom:3}}><span style={{fontSize:22,fontWeight:800,color:n.color,fontFamily:FN.h,lineHeight:1}}>{nutFmt(id,cons)||"0"}</span><span style={{fontSize:10,color:C.textDim,fontWeight:700}}>{n.unit}</span></div>
-                    {has?<>
-                      <div style={{fontSize:9.5,color:C.textDim,fontWeight:600,marginBottom:7,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{left>=0?`${nutFmt(id,left)} ${n.unit} left`:`${nutFmt(id,-left)} over`} · {pct}%</div>
-                      <div style={{height:4,borderRadius:3,background:C.surfaceDim,overflow:"hidden"}}><div style={{height:"100%",width:`${pct}%`,background:n.color,borderRadius:3,transition:"width 0.3s ease"}}/></div>
-                    </>:<div style={{fontSize:9.5,color:C.textDim,fontWeight:600,marginTop:4}}>No target</div>}
-                  </div>);})}
-                <button className="press" onClick={()=>{setDietVarPicker(true);setDietVarSearch("");}} title="Customize metrics" style={{flex:"0 0 auto",width:52,background:C.surfaceDim,border:`1px dashed ${C.hairline}`,borderRadius:15,color:C.textDim,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:4}}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                </button>
-              </div>
-
-              {/* ── meal sections ── */}
-              {DIET_MEALS.map(m=>{const items=dietDayByMeal[m.k];const mcal=items.reduce((s,e)=>s+entryTotal(e,"calories"),0);return(
-                <div key={m.k} style={{marginBottom:12,background:C.surface,border:`1px solid ${C.hairline}`,borderRadius:15,overflow:"hidden"}}>
-                  <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"12px 15px 10px"}}>
-                    <span style={{fontSize:15.5,fontWeight:800,color:C.text,fontFamily:FN.h}}>{m.l}</span>
-                    {mcal>0&&<span style={{fontSize:11,color:C.textDim,fontWeight:700,fontFamily:FN.m}}>{Math.round(mcal)} kcal</span>}
-                  </div>
-                  {items.map(e=>{const grams=Math.round((e.servingGrams||0)*(+e.qty||0));return(
-                    <div key={e.id} onClick={()=>setLogDetail({resolved:{id:e.srcId,kind:e.srcKind,name:e.name,brand:e.brand,servingGrams:e.servingGrams,servingLabel:e.servingLabel,nutr:e.nutr},meal:e.meal,editId:e.id,qty:e.qty})} className="press" style={{display:"flex",alignItems:"center",gap:10,padding:"10px 15px",borderTop:`1px solid ${C.hairline}`,cursor:"pointer"}}>
-                      {illoEl(e.illo||illoKey(e.name),30)}
-                      <div style={{flex:1,minWidth:0}}>
-                        <div style={{fontSize:13.5,fontWeight:600,color:C.text,fontFamily:FN.b,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{e.name}{e.brand?<span style={{color:C.textDim,fontWeight:500}}> · {e.brand}</span>:null}</div>
-                        <div style={{fontSize:10.5,color:C.textDim,fontWeight:600,fontFamily:FN.m,marginTop:2}}>{(+e.qty||0)===1?"1 serving":`${(+e.qty||0)} × ${e.servingLabel}`}{grams>0?` · ${grams} g`:""}</div>
-                      </div>
-                      <div style={{display:"flex",gap:8,alignItems:"center",flexShrink:0}}>
-                        <span style={{fontSize:13,fontWeight:800,color:NUT_BY_ID.calories.color,fontFamily:FN.h}}>{Math.round(entryTotal(e,"calories"))}</span>
-                        <span style={{fontSize:9,color:C.textDim,fontWeight:700}}>kcal</span>
-                        <button onClick={ev=>{ev.stopPropagation();dietDelEntry(e.id);}} style={{background:"transparent",border:"none",color:C.textDim,cursor:"pointer",fontSize:16,padding:"0 2px",lineHeight:1}}>×</button>
-                      </div>
-                    </div>);})}
-                  <button className="press" onClick={()=>{setLibModal({meal:m.k});setLibBottom("add");setLibSearch("");}} style={{display:"flex",alignItems:"center",gap:7,width:"100%",padding:"11px 15px",background:"transparent",border:"none",borderTop:`1px solid ${C.hairline}`,color:C.accent,fontSize:12.5,fontWeight:700,fontFamily:FN.b,cursor:"pointer"}}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg> Add Food
-                  </button>
-                </div>);})}
-            </div>);})()}
-
-          {/* ══════════════ ANALYTICS PANE ══════════════ */}
-          {dietPane==="analytics"&&(()=>{
-            const rangeL=DIET_RANGES.find(r=>r.w===dietAnalyticsRange);const first=pd(dietRangeKeys[dietRangeKeys.length-1]),last=pd(dietRangeKeys[0]);
-            const fmtShort=d=>d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
-            return(<div key="d-an" className="d-pane">
-              {/* range selector */}
-              <div className="hide-scroll" style={{display:"flex",gap:7,overflowX:"auto",marginBottom:10,paddingBottom:2}}>
-                {DIET_RANGES.map(r=>{const on=r.w===dietAnalyticsRange;return(<button key={r.w} onClick={()=>setDietAnalyticsRange(r.w)} className="press" style={{flex:"0 0 auto",padding:"8px 15px",borderRadius:20,border:`1px solid ${on?C.accent:C.hairline}`,background:on?C.accent:"transparent",color:on?C.btnText:C.textDim,fontSize:11.5,fontWeight:800,fontFamily:FN.b,cursor:"pointer"}}>{r.l}</button>);})}
-              </div>
-              <div style={{fontSize:10.5,color:C.textDim,fontWeight:600,fontFamily:FN.m,marginBottom:16}}>{fmtShort(first)} – {fmtShort(last)} · averages from {dietLoggedDays} logged {dietLoggedDays===1?"day":"days"}</div>
-
-              {/* up to 4 avg metric cards */}
-              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:18}}>
-                {dietAnalyticsVars.map((id,i)=>{const n=NUT_BY_ID[id];if(!n)return null;const{avg,n:nd}=dietAvg(id);const tgt=dietTargets[id];return(
-                  <div key={i} onClick={()=>setAnCardCfg(i)} className="press" style={{background:C.surface,border:`1px solid ${C.hairline}`,borderRadius:15,padding:"14px 15px",cursor:"pointer",position:"relative"}}>
-                    <div style={{display:"flex",alignItems:"center",gap:7,marginBottom:10}}>{nutBadge(id,22)}<span style={{fontSize:11,fontWeight:700,color:C.textSec,fontFamily:FN.b,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{n.name}</span></div>
-                    <div style={{display:"flex",alignItems:"baseline",gap:4}}><span style={{fontSize:25,fontWeight:800,color:C.text,fontFamily:FN.h,lineHeight:1}}>{avg===null?"—":nutFmt(id,avg)}</span><span style={{fontSize:11,color:C.textDim,fontWeight:700}}>{n.unit}</span></div>
-                    <div style={{fontSize:9.5,color:C.textDim,fontWeight:600,marginTop:6}}>avg/day · {nd} {nd===1?"day":"days"}{tgt>0&&avg!==null?` · goal ${nutFmt(id,tgt)}`:""}</div>
-                  </div>);})}
-                {dietAnalyticsVars.length<4&&<button onClick={()=>setAnCardCfg("new")} className="press" style={{background:C.surfaceDim,border:`1px dashed ${C.hairline}`,borderRadius:15,padding:"14px 15px",color:C.textDim,cursor:"pointer",fontSize:12,fontWeight:700,fontFamily:FN.b,minHeight:92,display:"flex",alignItems:"center",justifyContent:"center",gap:6}}>+ Add metric</button>}
-              </div>
-
-              {/* trend chart */}
-              <div style={{background:C.surface,border:`1px solid ${C.hairline}`,borderRadius:15,padding:"15px 14px 10px",marginBottom:18}}>
-                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:4}}>
-                  <span style={{fontSize:12.5,fontWeight:800,color:C.text,fontFamily:FN.b}}>Daily Trend</span>
-                  <button onClick={()=>setDietTrendPick(true)} className="press" style={{display:"flex",alignItems:"center",gap:6,background:C.surfaceDim,border:`1px solid ${C.hairline}`,borderRadius:9,padding:"6px 10px",cursor:"pointer"}}>{nutBadge(dietTrendVar,18)}<span style={{fontSize:11.5,fontWeight:700,color:C.text,fontFamily:FN.b}}>{nutName(dietTrendVar)}</span><span style={{color:C.textDim,fontSize:10}}>▾</span></button>
-                </div>
-                <div style={{fontSize:10,color:C.textDim,fontWeight:600,marginBottom:10}}>{nutUnit(dietTrendVar)} per day</div>
-                <ResponsiveContainer width="100%" height={190}>
-                  <LineChart data={dietTrendSeries} margin={{top:8,right:8,left:-14,bottom:0}}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={C.hairline} vertical={false}/>
-                    <XAxis dataKey="day" tick={{fontSize:9,fill:C.textDim}} interval={Math.max(0,Math.floor(dietTrendSeries.length/7))} axisLine={{stroke:C.hairline}} tickLine={false}/>
-                    <YAxis domain={[0,Math.ceil((dietTrendMax||10)*1.15)]} tick={{fontSize:9,fill:C.textDim}} axisLine={false} tickLine={false} width={38}/>
-                    <Tooltip contentStyle={{background:C.surfaceHi,border:`1px solid ${C.hairline}`,borderRadius:10,fontSize:11,color:C.text}} labelStyle={{color:C.textDim}} formatter={v=>[`${nutFmt(dietTrendVar,v)} ${nutUnit(dietTrendVar)}`,nutName(dietTrendVar)]}/>
-                    {dietTargets[dietTrendVar]>0&&<ReferenceLine y={dietTargets[dietTrendVar]} stroke={C.accent} strokeDasharray="4 4" strokeOpacity={0.7}/>}
-                    <Line type="monotone" dataKey="v" stroke={nutColor(dietTrendVar)} strokeWidth={2.4} dot={{r:2.5,fill:nutColor(dietTrendVar)}} activeDot={{r:5}} connectNulls={false}/>
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-
-              {/* progress toward targets */}
-              {(()=>{const rows=dietDashVars.filter(id=>dietTargets[id]>0);if(!rows.length)return null;return(
-                <div style={{background:C.surface,border:`1px solid ${C.hairline}`,borderRadius:15,padding:"15px 15px 7px",marginBottom:18}}>
-                  <div style={{fontSize:12.5,fontWeight:800,color:C.text,fontFamily:FN.b,marginBottom:12}}>Average vs Target</div>
-                  {rows.map(id=>{const n=NUT_BY_ID[id];const{avg}=dietAvg(id);const tgt=dietTargets[id];const pct=avg===null?0:Math.min(100,Math.round(avg/tgt*100));return(
-                    <div key={id} style={{marginBottom:11}}>
-                      <div style={{display:"flex",justifyContent:"space-between",marginBottom:5}}><span style={{fontSize:11,fontWeight:700,color:C.textSec,fontFamily:FN.b}}>{n.name}</span><span style={{fontSize:10.5,fontWeight:700,color:C.textDim,fontFamily:FN.m}}>{avg===null?"—":nutFmt(id,avg)} / {nutFmt(id,tgt)} {n.unit}</span></div>
-                      <div style={{height:5,borderRadius:3,background:C.surfaceDim,overflow:"hidden"}}><div style={{height:"100%",width:`${pct}%`,background:n.color,borderRadius:3}}/></div>
-                    </div>);})}
-                </div>);})()}
-
-              <button className="press" onClick={()=>{setLibModal({meal:null});setLibBottom("library");setLibSearch("");}} style={{...btnG,width:"100%",display:"flex",alignItems:"center",justifyContent:"center",gap:8,marginBottom:6}}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg> Open Food Library
-              </button>
-              <button className="press" onClick={()=>setShowDietTargets(true)} style={{...btnG,width:"100%",display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>Edit Daily Targets</button>
-            </div>);})()}
-
-          {/* ═══════════ FOOD LIBRARY SHEET ═══════════ */}
-          {libModal&&(()=>{const meal=libModal.meal;const mealL=meal?(DIET_MEALS.find(x=>x.k===meal)||{}).l:"Food Library";
-            const openLog=f=>{const r=resolveFood(f,foodLib);if(meal)setLogDetail({resolved:r,meal,qty:1});else setFoodEditor(f.kind==="recipe"?makeRecipeDraft(f):makeFoodDraft(f));};
-            const mealFav=meal?dietMealFoods(meal):[];
-            const waters=[{l:"8 oz",ml:237},{l:"12 oz",ml:355},{l:"16 oz",ml:473},{l:"24 oz",ml:710}];
-            return(<div style={{position:"fixed",inset:0,zIndex:500,display:"flex",alignItems:"flex-end",justifyContent:"center"}} onClick={()=>setLibModal(null)}>
-              <div className="overlay-bg" style={{position:"absolute",inset:0,background:"rgba(5,8,16,0.72)",backdropFilter:"blur(8px)"}}/>
-              <div onClick={e=>e.stopPropagation()} className="d-sheet" style={{position:"relative",background:C.bg,width:"100%",maxWidth:560,height:"90vh",borderTopLeftRadius:22,borderTopRightRadius:22,border:`1px solid ${C.hairline}`,borderBottom:"none",display:"flex",flexDirection:"column",overflow:"hidden"}}>
-                {/* header */}
-                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"16px 18px 12px"}}>
-                  <span style={{fontSize:16,fontWeight:800,color:C.text,fontFamily:FN.h}}>{meal?`Log ${mealL}`:"Food Library"}</span>
-                  <button className="press" onClick={()=>setLibModal(null)} style={{background:"transparent",border:"none",color:C.accent,fontSize:14,fontWeight:700,fontFamily:FN.b,cursor:"pointer"}}>Cancel</button>
-                </div>
-                {/* search */}
-                <div style={{padding:"0 18px 12px"}}>
-                  <div style={{display:"flex",alignItems:"center",gap:9,background:C.surface,border:`1px solid ${C.hairline}`,borderRadius:11,padding:"11px 13px"}}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={C.textDim} strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                    <input value={libSearch} onChange={e=>setLibSearch(e.target.value)} placeholder="Search for any food or brand" style={{flex:1,background:"transparent",border:"none",outline:"none",color:C.text,fontSize:14,fontFamily:FN.b}}/>
-                    {libSearch&&<button onClick={()=>setLibSearch("")} style={{background:"transparent",border:"none",color:C.textDim,fontSize:16,cursor:"pointer"}}>×</button>}
-                  </div>
-                </div>
-                {/* filter chips + quick New */}
-                {libBottom!=="drinks"&&<div style={{display:"flex",alignItems:"center",gap:7,padding:"0 18px 12px"}}>
-                  {[{k:"all",l:"All"},{k:"food",l:"Foods"},{k:"recipe",l:"Recipes"}].map(ff=>{const on=libFilter===ff.k;return(<button key={ff.k} className="press" onClick={()=>setLibFilter(ff.k)} style={{padding:"7px 13px",borderRadius:20,border:`1px solid ${on?C.accent:C.hairline}`,background:on?C.accent:"transparent",color:on?C.btnText:C.textDim,fontSize:11,fontWeight:800,fontFamily:FN.b,cursor:"pointer"}}>{ff.l}</button>);})}
-                  <div style={{flex:1}}/>
-                  <button className="press" onClick={()=>{if(libFilter==="recipe")setFoodEditor(makeRecipeDraft());else setFoodCreateMenu({meal});}} style={{display:"flex",alignItems:"center",gap:5,padding:"7px 12px",borderRadius:20,border:"none",background:C.accentSoft,color:C.accent,fontSize:11,fontWeight:800,fontFamily:FN.b,cursor:"pointer"}}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14"/></svg>{libFilter==="recipe"?"Recipe":"New"}</button>
-                </div>}
-                {/* body */}
-                <div className="hide-scroll" style={{flex:1,overflowY:"auto",padding:"0 18px 16px"}}>
-                  {libBottom==="drinks"&&<div style={{marginBottom:16}}>
-                    <div style={{fontSize:11,fontWeight:800,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.08em",margin:"6px 0 10px"}}>Quick Water</div>
-                    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{waters.map(w=>(<button key={w.ml} className="press" onClick={()=>{dietLogWater(w.ml,meal);setLibModal(null);}} style={{flex:"1 0 40%",padding:"13px 0",borderRadius:12,border:`1px solid ${C.hairline}`,background:C.surface,color:C.text,fontSize:13,fontWeight:700,fontFamily:FN.b,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:3}}><span style={{color:NUT_BY_ID.water.color,fontSize:15,fontWeight:800}}>{w.l}</span><span style={{fontSize:9.5,color:C.textDim}}>{w.ml} ml</span></button>))}</div>
-                    <div style={{fontSize:11,fontWeight:800,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.08em",margin:"18px 0 10px"}}>Beverages</div>
-                  </div>}
-                  {meal&&!libSearch&&libBottom!=="drinks"&&mealFav.length>0&&<div style={{marginBottom:18}}>
-                    <div style={{fontSize:11,fontWeight:800,color:C.accent,textTransform:"uppercase",letterSpacing:"0.08em",margin:"6px 0 10px",display:"flex",alignItems:"center",gap:6}}><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.9 6.3 6.9.7-5.1 4.6 1.4 6.8L12 17.3 5.9 20.4l1.4-6.8L2.2 9l6.9-.7Z"/></svg>Your {mealL}</div>
-                    <div className="hide-scroll" style={{display:"flex",gap:9,overflowX:"auto",paddingBottom:2}}>{mealFav.map(f=>(<button key={f.id} className="press" onClick={()=>openLog(f)} style={{flex:"0 0 auto",width:92,padding:"11px 8px",borderRadius:14,border:`1px solid ${C.hairline}`,background:C.surface,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:7,position:"relative"}}><span style={{position:"absolute",top:6,right:6,fontSize:8.5,fontWeight:800,color:C.accent,background:C.accentSoft,borderRadius:7,padding:"1px 5px"}}>×{f._count}</span>{illoEl(illoForFood(f),40)}<span style={{fontSize:10,fontWeight:600,color:C.text,fontFamily:FN.b,textAlign:"center",lineHeight:1.2,maxHeight:24,overflow:"hidden"}}>{f.name.length>18?f.name.slice(0,17)+"…":f.name}</span></button>))}</div>
-                  </div>}
-                  {libBottom!=="drinks"&&!libSearch&&dietRecentFoods.length>0&&<div style={{marginBottom:18}}>
-                    <div style={{fontSize:11,fontWeight:800,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.08em",margin:"6px 0 10px"}}>Recent</div>
-                    <div className="hide-scroll" style={{display:"flex",gap:9,overflowX:"auto",paddingBottom:2}}>{dietRecentFoods.map(f=>(<button key={f.id} className="press" onClick={()=>openLog(f)} style={{flex:"0 0 auto",width:84,padding:"12px 8px",borderRadius:13,border:`1px solid ${C.hairline}`,background:C.surface,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:7}}>{illoEl(illoForFood(f),38)}<span style={{fontSize:10,fontWeight:600,color:C.text,fontFamily:FN.b,textAlign:"center",lineHeight:1.2,maxHeight:24,overflow:"hidden"}}>{f.name.length>16?f.name.slice(0,15)+"…":f.name}</span></button>))}</div>
-                  </div>}
-                  <div style={{fontSize:11,fontWeight:800,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.08em",margin:"6px 0 10px"}}>{libSearch?"Results":libBottom==="library"?"All Foods & Recipes":libBottom==="drinks"?"":"Suggestions"}</div>
-                  {dietLibMatches.length===0&&<div style={{textAlign:"center",color:C.textDim,fontSize:12.5,padding:"26px 10px"}}>{libSearch?`No matches for “${libSearch}”.`:libFilter==="recipe"?"No recipes yet.":libFilter==="food"?"No foods yet.":"Nothing here yet."}<div style={{marginTop:14,display:"flex",gap:8,justifyContent:"center"}}><button className="press" onClick={()=>setFoodEditor(makeFoodDraft())} style={{...btnG,fontSize:12,padding:"10px 16px"}}>+ New food</button><button className="press" onClick={()=>setFoodEditor(makeRecipeDraft())} style={{...btnB,fontSize:12,padding:"10px 16px"}}>+ New recipe</button></div></div>}
-                  {dietLibMatches.map(f=>{const r=resolveFood(f,foodLib);const cal=Math.round((r.nutr.calories||0));return(
-                    <div key={f.id} style={{display:"flex",alignItems:"center",gap:11,padding:"11px 2px",borderBottom:`1px solid ${C.hairline}`}}>
-                      <div onClick={()=>openLog(f)} className="press" style={{flex:1,minWidth:0,cursor:"pointer",display:"flex",alignItems:"center",gap:11}}>
-                        {illoEl(illoForFood(f),42)}
-                        <div style={{flex:1,minWidth:0}}>
-                        <div style={{display:"flex",alignItems:"center",gap:7}}><span style={{fontSize:13.5,fontWeight:600,color:C.text,fontFamily:FN.b,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{f.name}</span>{f.kind==="recipe"&&<span style={{fontSize:8.5,fontWeight:800,color:C.purple,background:C.purpleSoft,borderRadius:5,padding:"2px 5px",textTransform:"uppercase"}}>Recipe</span>}</div>
-                        <div style={{fontSize:10.5,color:C.textDim,fontWeight:600,fontFamily:FN.m,marginTop:2}}>{r.servingLabel}{r.servingGrams?` · ${Math.round(r.servingGrams)} g`:""}{f.brand?` · ${f.brand}`:""}</div>
-                        <div style={{display:"flex",gap:10,marginTop:5}}>{["calories","carbs","fat","protein"].map(k=>{const v=r.nutr[k];if(v===null||v===undefined)return null;return(<span key={k} style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:10,fontWeight:700,color:C.textSec,fontFamily:FN.m}}><span style={{width:6,height:6,borderRadius:"50%",background:NUT_BY_ID[k].color}}/>{nutFmt(k,v)}{k==="calories"?"":"g"}</span>);})}</div>
-                        </div>
-                      </div>
-                      <div style={{display:"flex",alignItems:"center",gap:1,flexShrink:0}}>
-                        <button className="press" onClick={()=>setFoodEditor(f.kind==="recipe"?makeRecipeDraft(f):makeFoodDraft(f))} title="Edit" style={{background:"transparent",border:"none",color:C.textDim,cursor:"pointer",padding:6,display:"flex"}}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
-                        <button className="press" onClick={()=>{const c=dietDuplicateFood(f.id);if(c)setFoodEditor(c.kind==="recipe"?makeRecipeDraft(c):makeFoodDraft(c));}} title="Duplicate" style={{background:"transparent",border:"none",color:C.textDim,cursor:"pointer",padding:6,display:"flex"}}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
-                        <button className="press" onClick={()=>setDietConfirm({msg:`Delete “${f.name}”${f.kind==="recipe"?" recipe":""} from your library? Past log entries keep their data.`,label:"Delete",onYes:()=>dietDeleteFood(f.id)})} title="Delete" style={{background:"transparent",border:"none",color:C.red,cursor:"pointer",padding:6,opacity:0.85,display:"flex"}}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
-                      </div>
-                    </div>);})}
-                </div>
-                {/* bottom bar */}
-                <div style={{display:"flex",borderTop:`1px solid ${C.hairline}`,background:C.surface}}>
-                  {[{k:"create",l:"Create",ic:<path d="M12 5v14M5 12h14"/>},{k:"library",l:"Library",ic:<><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></>},{k:"drinks",l:"Drinks",ic:<><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4Z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></>}].map(b=>{const active=b.k!=="create"&&libBottom===b.k;return(
-                    <button key={b.k} className="press" onClick={()=>{if(b.k==="create")setFoodCreateMenu({meal});else setLibBottom(active?"add":b.k);}} style={{flex:1,padding:"13px 0 15px",background:"transparent",border:"none",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:5,color:active?C.accent:C.textDim}}>
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{b.ic}</svg>
-                      <span style={{fontSize:10,fontWeight:700,fontFamily:FN.b}}>{b.l}</span>
-                    </button>);})}
-                </div>
-              </div>
-            </div>);})()}
-
-          {/* ═══════════ LOG DETAIL (serving / quantity chooser) ═══════════ */}
-          {logDetail&&(()=>{const r=logDetail.resolved;const sg=r.servingGrams||0;const canG=sg>0;const mode=(logDetail.mode==="grams"&&canG)?"grams":"serving";
-            const qty=+logDetail.qty||0;const grams=Math.round(sg*qty);
-            const gStr=logDetail.g!==undefined?logDetail.g:(grams>0?String(grams):"");
-            const curG=gStr===""?0:+gStr;
-            const setServ=q=>setLogDetail(d=>({...d,qty:q===""?"":Math.max(0,Math.round((+q)*100)/100),g:undefined}));
-            const setGrm=g=>setLogDetail(d=>({...d,g:g===""?"":g,qty:(g===""||sg<=0)?"":Math.max(0,Math.round(((+g)/sg)*1000)/1000)}));
-            const toMode=m=>setLogDetail(d=>({...d,mode:m,g:m==="grams"?(Math.round(sg*(+d.qty||0))>0?String(Math.round(sg*(+d.qty||0))):""):undefined}));
-            const seg=(m,l)=>{const on=mode===m;return(<button key={m} className="d-tap" onClick={()=>toMode(m)} style={{flex:1,padding:"8px 0",borderRadius:8,border:"none",background:on?C.accent:"transparent",color:on?C.btnText:C.textDim,fontSize:12,fontWeight:800,fontFamily:FN.b,cursor:"pointer"}}>{l}</button>);};
-            return(<div style={{position:"fixed",inset:0,zIndex:560,display:"flex",alignItems:"flex-end",justifyContent:"center"}} onClick={()=>setLogDetail(null)}>
-              <div className="overlay-bg" style={{position:"absolute",inset:0,background:"rgba(5,8,16,0.75)",backdropFilter:"blur(8px)"}}/>
-              <div onClick={e=>e.stopPropagation()} className="d-sheet" style={{position:"relative",background:C.bg,width:"100%",maxWidth:460,borderTopLeftRadius:22,borderTopRightRadius:22,border:`1px solid ${C.hairline}`,padding:"20px 20px 24px"}}>
-                <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:5}}>{illoEl(r.illo||illoKey(r.name),46)}<div style={{fontSize:17,fontWeight:800,color:C.text,fontFamily:FN.h,flex:1,minWidth:0,lineHeight:1.15}}>{r.name}</div></div>
-                <div style={{fontSize:11.5,color:C.textDim,fontWeight:600,marginBottom:16}}>{r.servingLabel}{sg?` · ${Math.round(sg)} g per serving`:""}{r.brand?` · ${r.brand}`:""}</div>
-                {/* serving / grams toggle */}
-                {canG&&<div style={{display:"flex",gap:6,marginBottom:14,background:C.surfaceDim,borderRadius:11,padding:4,border:`1px solid ${C.hairline}`}}>{seg("serving","Servings")}{seg("grams","Grams")}</div>}
-                {/* stepper */}
-                <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:16}}>
-                  <button className="press" onClick={()=>mode==="grams"?setGrm(String(Math.max(0,curG-10))):setServ(Math.max(0,qty-0.5))} style={{width:44,height:44,borderRadius:12,border:`1px solid ${C.hairline}`,background:C.surface,color:C.text,fontSize:22,cursor:"pointer"}}>−</button>
-                  <div style={{flex:1,textAlign:"center"}}>
-                    {mode==="grams"
-                      ? <input type="number" inputMode="decimal" value={gStr} onChange={e=>setGrm(e.target.value)} style={{width:"100%",textAlign:"center",background:C.surfaceDim,border:`1px solid ${C.hairline}`,borderRadius:12,padding:"10px 0",color:C.text,fontSize:22,fontWeight:800,fontFamily:FN.h,outline:"none"}}/>
-                      : <input type="number" inputMode="decimal" value={logDetail.qty} onChange={e=>setServ(e.target.value)} style={{width:"100%",textAlign:"center",background:C.surfaceDim,border:`1px solid ${C.hairline}`,borderRadius:12,padding:"10px 0",color:C.text,fontSize:22,fontWeight:800,fontFamily:FN.h,outline:"none"}}/>}
-                    <div style={{fontSize:10,color:C.textDim,fontWeight:600,marginTop:4}}>{mode==="grams"?`grams · ${qty?Math.round(qty*100)/100:0} ${qty===1?"serving":"servings"}`:`servings${grams>0?` · ${grams} g total`:""}`}</div>
-                  </div>
-                  <button className="press" onClick={()=>mode==="grams"?setGrm(String(curG+10)):setServ(qty+0.5)} style={{width:44,height:44,borderRadius:12,border:`1px solid ${C.hairline}`,background:C.surface,color:C.text,fontSize:22,cursor:"pointer"}}>+</button>
-                </div>
-                {/* macro preview */}
-                <div style={{display:"flex",gap:8,marginBottom:18}}>{["calories","protein","carbs","fat"].map(k=>{const v=r.nutr[k];const tot=(v===null||v===undefined?0:v)*qty;return(<div key={k} style={{flex:1,textAlign:"center",background:C.surface,border:`1px solid ${C.hairline}`,borderRadius:11,padding:"10px 4px"}}><div style={{fontSize:16,fontWeight:800,color:NUT_BY_ID[k].color,fontFamily:FN.h}}>{v===null||v===undefined?"—":nutFmt(k,tot)}</div><div style={{fontSize:9,color:C.textDim,fontWeight:700,textTransform:"uppercase",marginTop:2}}>{NUT_BY_ID[k].short}</div></div>);})}</div>
-                <button className="press" onClick={()=>{const q=+logDetail.qty||0;if(q<=0){setLogDetail(null);return;}if(logDetail.editId)dietUpdEntry(logDetail.editId,{qty:q});else dietLogFood(r,logDetail.meal,q);setLogDetail(null);setLibModal(null);}} style={{...btnB,width:"100%"}}>{logDetail.editId?"Save changes":`Add to ${(DIET_MEALS.find(x=>x.k===logDetail.meal)||{}).l||"log"}`}</button>
-                {logDetail.editId&&<button className="press" onClick={()=>{dietDelEntry(logDetail.editId);setLogDetail(null);}} style={{...btnG,width:"100%",marginTop:8,color:C.red,borderColor:C.red+"55"}}>Remove from log</button>}
-              </div>
-            </div>);})()}
-
-          {/* ═══════════ FOOD / RECIPE EDITOR ═══════════ */}
-          {foodEditor&&(()=>{const d=foodEditor;const set=patch=>setFoodEditor(f=>({...f,...patch}));
-            const isRecipe=d.mode==="recipe";
-            const toggleGroup=gi=>setFoodEditor(f=>({...f,expand:{...f.expand,[gi]:!(f.expand||{})[gi]}}));
-            const setNutr=(id,val)=>setFoodEditor(f=>({...f,nutr:{...f.nutr,[id]:val}}));
-            // recipe live preview
-            const recipePrev=isRecipe?resolveFood({kind:"recipe",ingredients:d.ingredients,servings:d.servings,cookedWeight:d.cookedWeight,servingLabel:d.servingLabel,name:d.name},foodLib):null;
-            const canSave=d.name.trim()&&(isRecipe?(d.ingredients||[]).some(i=>i.foodId&&+i.grams>0)&&+d.servings>0:+((d.serving||{}).grams)>0);
-            const saveFood=()=>{
-              let saved=null;
-              if(isRecipe){const item={id:d.id||uid(),kind:"recipe",name:d.name.trim(),brand:d.brand.trim(),ingredients:(d.ingredients||[]).filter(i=>i.foodId&&+i.grams>0).map(i=>({foodId:i.foodId,grams:+i.grams})),servings:Math.max(1,+d.servings||1),cookedWeight:+d.cookedWeight>0?+d.cookedWeight:null,servingLabel:d.servingLabel||"serving",illo:illoKey(d.name,(d.ingredients||[]).map(i=>{const g=foodLib.find(x=>x.id===i.foodId);return g?g.name:"";}).join(" ")),createdAt:d.createdAt||Date.now()};dietSaveFood(item);saved=item;}
-              else{const nutr={};Object.keys(d.nutr||{}).forEach(k=>{const raw=d.nutr[k];if(raw===""||raw===null||raw===undefined)return;const v=+raw;if(isNaN(v)||v<0)return;nutr[k]=v;});const item={id:d.id||uid(),kind:"food",name:d.name.trim(),brand:d.brand.trim(),category:d.category||"food",serving:{label:(d.serving.label||"").trim()||"serving",grams:+d.serving.grams},nutr,illo:illoKey(d.name),createdAt:d.createdAt||Date.now()};dietSaveFood(item);saved=item;}
-              // Came from "Add Food" under a meal (scan or new) → jump straight to logging it there.
-              if(saved&&d._meal){const r=resolveFood(saved,[...foodLib.filter(f=>f.id!==saved.id),saved]);setFoodEditor(null);setLogDetail({resolved:r,meal:d._meal,qty:1});return;}
-              setFoodEditor(null);
-            };
-            return(<div style={{position:"fixed",inset:0,zIndex:580,display:"flex",alignItems:"flex-end",justifyContent:"center"}} onClick={()=>setFoodEditor(null)}>
-              <div className="overlay-bg" style={{position:"absolute",inset:0,background:"rgba(5,8,16,0.75)",backdropFilter:"blur(8px)"}}/>
-              <div onClick={e=>e.stopPropagation()} className="d-sheet" style={{position:"relative",background:C.bg,width:"100%",maxWidth:560,height:"92vh",borderTopLeftRadius:22,borderTopRightRadius:22,border:`1px solid ${C.hairline}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
-                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"16px 18px 12px",borderBottom:`1px solid ${C.hairline}`}}>
-                  <button className="press" onClick={()=>setFoodEditor(null)} style={{background:"transparent",border:"none",color:C.textDim,fontSize:14,fontWeight:600,fontFamily:FN.b,cursor:"pointer"}}>Cancel</button>
-                  <span style={{fontSize:14.5,fontWeight:800,color:C.text,fontFamily:FN.h}}>{d.id?"Edit":"Create"} {isRecipe?"Recipe":"Food"}</span>
-                  <button className="press" onClick={saveFood} disabled={!canSave} style={{background:"transparent",border:"none",color:canSave?C.accent:C.textDim,fontSize:14,fontWeight:800,fontFamily:FN.b,cursor:canSave?"pointer":"default",opacity:canSave?1:0.5}}>Save</button>
-                </div>
-                <div className="hide-scroll" style={{flex:1,overflowY:"auto",padding:"16px 18px 24px"}}>
-                  {!d.id&&<div style={{display:"flex",gap:8,marginBottom:18,background:C.surfaceDim,borderRadius:11,padding:4,border:`1px solid ${C.hairline}`}}>{[{k:"food",l:"Single Food"},{k:"recipe",l:"Recipe"}].map(t=>{const on=d.mode===t.k;return(<button key={t.k} className="press" onClick={()=>setFoodEditor(t.k==="recipe"?makeRecipeDraft():makeFoodDraft())} style={{flex:1,padding:"9px 0",borderRadius:8,border:"none",background:on?C.accent:"transparent",color:on?C.btnText:C.textDim,fontSize:12,fontWeight:800,fontFamily:FN.b,cursor:"pointer"}}>{t.l}</button>);})}</div>}
-                  {d.scanImage&&<div style={{marginBottom:16,background:C.surface,border:`1px solid ${C.accentMed||C.hairline}`,borderRadius:12,padding:10}}>
-                    <div style={{display:"flex",alignItems:"center",gap:11}}>
-                      <img src={d.scanImage} alt="Scanned label" style={{width:54,height:54,borderRadius:9,objectFit:"cover",border:`1px solid ${C.hairline}`}}/>
-                      <div style={{flex:1,minWidth:0}}><div style={{fontSize:12,fontWeight:800,color:C.accent,fontFamily:FN.b,display:"flex",alignItems:"center",gap:5}}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3Z"/><circle cx="12" cy="13" r="3"/></svg>Scanned label</div><div style={{fontSize:10.5,color:C.textDim,fontWeight:500,marginTop:2,lineHeight:1.4}}>Recognized values are filled in below — review and correct anything before saving.</div></div>
-                    </div>
-                    {d.scanText?<details style={{marginTop:9}}><summary style={{fontSize:10.5,color:C.textDim,fontWeight:700,cursor:"pointer",outline:"none"}}>What the scan read</summary><pre style={{marginTop:7,maxHeight:120,overflow:"auto",fontSize:10,color:C.textSec,fontFamily:"ui-monospace,Menlo,monospace",whiteSpace:"pre-wrap",background:C.surfaceDim,borderRadius:8,padding:"8px 10px",lineHeight:1.4}}>{d.scanText}</pre></details>:null}
-                  </div>}
-                  {/* name + brand */}
-                  <label style={{fontSize:10.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.06em",display:"block",marginBottom:6}}>Name</label>
-                  <input value={d.name} onChange={e=>set({name:e.target.value})} placeholder={isRecipe?"e.g. Chicken & Rice Bowl":"e.g. Grilled Chicken"} style={{...dietInp,marginBottom:12}}/>
-                  <label style={{fontSize:10.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.06em",display:"block",marginBottom:6}}>Brand <span style={{textTransform:"none",fontWeight:500}}>(optional)</span></label>
-                  <input value={d.brand} onChange={e=>set({brand:e.target.value})} placeholder="Brand" style={{...dietInp,marginBottom:16}}/>
-
-                  {isRecipe?<>
-                    {/* ingredients */}
-                    <div style={{fontSize:10.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:8}}>Ingredients</div>
-                    {(d.ingredients||[]).map((ing,i)=>{const f=foodLib.find(x=>x.id===ing.foodId);return(
-                      <div key={i} style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
-                        <select value={ing.foodId} onChange={e=>{const v=e.target.value;setFoodEditor(ff=>({...ff,ingredients:ff.ingredients.map((x,xi)=>xi===i?{...x,foodId:v}:x)}));}} style={{...dietInp,flex:1,padding:"10px 10px"}}>
-                          <option value="">Select food…</option>
-                          {foodLib.filter(x=>x.kind!=="recipe").map(x=>(<option key={x.id} value={x.id}>{x.name}</option>))}
-                        </select>
-                        <input type="number" inputMode="decimal" value={ing.grams} onChange={e=>{const v=e.target.value;setFoodEditor(ff=>({...ff,ingredients:ff.ingredients.map((x,xi)=>xi===i?{...x,grams:v}:x)}));}} placeholder="g" style={{...dietInp,width:68,textAlign:"center",padding:"10px 6px"}}/>
-                        <button className="press" onClick={()=>setFoodEditor(ff=>({...ff,ingredients:ff.ingredients.filter((_,xi)=>xi!==i)}))} style={{background:"transparent",border:"none",color:C.textDim,fontSize:18,cursor:"pointer"}}>×</button>
-                      </div>);})}
-                    <div style={{display:"flex",gap:8,marginBottom:16}}>
-                      <button className="press" onClick={()=>setFoodEditor(ff=>({...ff,ingredients:[...(ff.ingredients||[]),{foodId:"",grams:""}]}))} style={{...btnG,flex:1,fontSize:12}}>+ Existing food</button>
-                      <button className="press" onClick={()=>setIngEditor(makeIngDraft())} style={{...btnB,flex:1,fontSize:12}}>+ New ingredient</button>
-                    </div>
-                    <div style={{display:"flex",gap:10,marginBottom:8}}>
-                      <div style={{flex:1}}><label style={{fontSize:10.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",display:"block",marginBottom:6}}>Servings</label><input type="number" inputMode="decimal" value={d.servings} onChange={e=>set({servings:e.target.value})} style={dietInp}/></div>
-                      <div style={{flex:1}}><label style={{fontSize:10.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",display:"block",marginBottom:6}}>Cooked wt (g)</label><input type="number" inputMode="decimal" value={d.cookedWeight} onChange={e=>set({cookedWeight:e.target.value})} placeholder="optional" style={dietInp}/></div>
-                    </div>
-                    <div style={{fontSize:10,color:C.textDim,fontWeight:500,marginBottom:16,lineHeight:1.5}}>Nutrition is summed from the raw ingredients. Cooked weight (optional) sets the per-serving portion size — it never changes the totals.</div>
-                    {recipePrev&&<div style={{background:C.surface,border:`1px solid ${C.hairline}`,borderRadius:13,padding:"13px 15px"}}>
-                      <div style={{fontSize:11,fontWeight:800,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:10}}>Per serving · {Math.round(recipePrev.servingGrams||0)} g</div>
-                      <div style={{display:"flex",gap:8}}>{["calories","protein","carbs","fat"].map(k=>(<div key={k} style={{flex:1,textAlign:"center"}}><div style={{fontSize:17,fontWeight:800,color:NUT_BY_ID[k].color,fontFamily:FN.h}}>{nutFmt(k,recipePrev.nutr[k]||0)||"0"}</div><div style={{fontSize:9,color:C.textDim,fontWeight:700,textTransform:"uppercase",marginTop:2}}>{NUT_BY_ID[k].short}</div></div>))}</div>
-                    </div>}
-                  </>:<>
-                    {/* serving */}
-                    <div style={{display:"flex",gap:10,marginBottom:18}}>
-                      <div style={{flex:1.4}}><label style={{fontSize:10.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",display:"block",marginBottom:6}}>Serving name</label><input value={d.serving.label} onChange={e=>set({serving:{...d.serving,label:e.target.value}})} placeholder="1 cup, 2 pieces…" style={dietInp}/></div>
-                      <div style={{flex:1}}><label style={{fontSize:10.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",display:"block",marginBottom:6}}>Weight (g)</label><input type="number" inputMode="decimal" value={d.serving.grams} onChange={e=>set({serving:{...d.serving,grams:e.target.value}})} placeholder="grams" style={{...dietInp,borderColor:(+d.serving.grams>0||d.serving.grams==="")?C.hairline:C.red}}/></div>
-                    </div>
-                    {/* nutrient groups (expandable) */}
-                    {NUT_GROUPS.map((gname,gi)=>{const nuts=NUTRIENTS.filter(n=>n.group===gi);const open=(d.expand||{})[gi];const filled=nuts.filter(n=>{const v=(d.nutr||{})[n.id];return v!==""&&v!==null&&v!==undefined;}).length;return(
-                      <div key={gi} style={{border:`1px solid ${C.hairline}`,borderRadius:12,marginBottom:10,overflow:"hidden"}}>
-                        <button className="press" onClick={()=>toggleGroup(gi)} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",padding:"12px 14px",background:C.surface,border:"none",cursor:"pointer"}}>
-                          <span style={{fontSize:12.5,fontWeight:800,color:C.text,fontFamily:FN.b}}>{gname}</span>
-                          <span style={{display:"flex",alignItems:"center",gap:8}}>{filled>0&&<span style={{fontSize:9.5,fontWeight:800,color:C.accent,background:C.accentSoft,borderRadius:6,padding:"2px 7px"}}>{filled}</span>}<span style={{color:C.textDim,fontSize:12,transform:open?"rotate(180deg)":"none",transition:"transform 0.2s"}}>▾</span></span>
-                        </button>
-                        {open&&<div style={{padding:"4px 14px 14px",display:"grid",gridTemplateColumns:"1fr 1fr",gap:9}}>{nuts.map(n=>(
-                          <div key={n.id}>
-                            <label style={{display:"flex",alignItems:"center",gap:6,marginBottom:5}}>{nutBadge(n.id,20)}<span style={{fontSize:10.5,fontWeight:600,color:C.textSec,fontFamily:FN.b,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{n.name}</span></label>
-                            <div style={{display:"flex",alignItems:"center",gap:5}}>
-                              <input type="number" inputMode="decimal" value={(d.nutr||{})[n.id]??""} onChange={e=>setNutr(n.id,e.target.value)} placeholder="—" style={{...dietInp,padding:"9px 10px",fontSize:13}}/>
-                              <span style={{fontSize:9.5,color:C.textDim,fontWeight:700,minWidth:26}}>{n.unit}</span>
-                            </div>
-                          </div>))}</div>}
-                      </div>);})}
-                    <div style={{fontSize:10,color:C.textDim,fontWeight:500,marginTop:6,lineHeight:1.5}}>Leave a field blank if unknown — blanks are treated as “not provided”, not zero. Enter 0 only when a value is genuinely zero.</div>
-                  </>}
-                  {d.id&&<div style={{display:"flex",gap:10,marginTop:22,paddingTop:18,borderTop:`1px solid ${C.hairline}`}}>
-                    <button className="press" onClick={()=>{const c=dietDuplicateFood(d.id);if(c)setFoodEditor(c.kind==="recipe"?makeRecipeDraft(c):makeFoodDraft(c));}} style={{...btnG,flex:1,display:"flex",alignItems:"center",justifyContent:"center",gap:7}}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Duplicate</button>
-                    <button className="press" onClick={()=>setDietConfirm({msg:`Delete “${d.name||"this item"}”${isRecipe?" recipe":""}? This can't be undone. Past log entries keep their data.`,label:"Delete",onYes:()=>{dietDeleteFood(d.id);setFoodEditor(null);}})} style={{...btnG,flex:1,color:C.red,borderColor:C.red+"55",display:"flex",alignItems:"center",justifyContent:"center",gap:7}}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>Delete</button>
-                  </div>}
-                </div>
-              </div>
-            </div>);})()}
-
-          {/* ═══════════ CREATE CHOOSER: New Food / New Recipe → Manual / Scan ═══════════ */}
-          {foodCreateMenu&&(()=>{const menu=foodCreateMenu;const step=menu.step||"root";
-            const Opt=({onClick,icon,title,sub,accent})=>(<button className="press" onClick={onClick} style={{display:"flex",alignItems:"center",gap:14,width:"100%",textAlign:"left",padding:"16px 16px",borderRadius:15,border:`1px solid ${C.hairline}`,background:C.surface,cursor:"pointer",marginBottom:11}}><span style={{width:46,height:46,borderRadius:12,flexShrink:0,background:accent?C.accentSoft:C.surfaceDim,color:accent?C.accent:C.textSec,display:"flex",alignItems:"center",justifyContent:"center"}}>{icon}</span><span style={{flex:1,minWidth:0}}><span style={{display:"block",fontSize:14.5,fontWeight:800,color:C.text,fontFamily:FN.h}}>{title}</span><span style={{display:"block",fontSize:11.5,color:C.textDim,fontWeight:500,marginTop:2,lineHeight:1.35}}>{sub}</span></span><span style={{color:C.textDim,fontSize:18}}>›</span></button>);
-            return(<div style={{position:"fixed",inset:0,zIndex:610,display:"flex",alignItems:"flex-end",justifyContent:"center"}} onClick={()=>setFoodCreateMenu(null)}>
-              <div className="overlay-bg" style={{position:"absolute",inset:0,background:"rgba(5,8,16,0.75)",backdropFilter:"blur(8px)"}}/>
-              <div onClick={e=>e.stopPropagation()} className="d-sheet" style={{position:"relative",background:C.bg,width:"100%",maxWidth:460,borderTopLeftRadius:22,borderTopRightRadius:22,border:`1px solid ${C.hairline}`,padding:"20px 20px 26px"}}>
-                <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:18}}>
-                  {step!=="root"&&<button className="press" onClick={()=>setFoodCreateMenu(m=>({...m,step:"root"}))} style={{background:"transparent",border:"none",color:C.accent,fontSize:20,cursor:"pointer",padding:0,lineHeight:1}}>‹</button>}
-                  <span style={{fontSize:17,fontWeight:800,color:C.text,fontFamily:FN.h,flex:1}}>{step==="root"?"Add to library":"New Food"}</span>
-                  <button className="press" onClick={()=>setFoodCreateMenu(null)} style={{background:"transparent",border:"none",color:C.textDim,fontSize:14,fontWeight:600,cursor:"pointer"}}>Cancel</button>
-                </div>
-                {step==="root"?<>
-                  <Opt accent onClick={()=>setFoodCreateMenu(m=>({...m,step:"food"}))} title="New Food" sub="A single food or packaged item" icon={<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2a2 2 0 0 0 2-2V2M5 2v20M19 2v20M13 11V2a4 4 0 0 1 4 4v5a4 4 0 0 1-4 0Z"/></svg>}/>
-                  <Opt onClick={()=>{setFoodEditor({...makeRecipeDraft(),_meal:menu.meal});setFoodCreateMenu(null);}} title="New Recipe" sub="Combine several ingredients into one dish" icon={<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3a6 6 0 0 0-6 6c0 2 1 3 1 4h10c0-1 1-2 1-4a6 6 0 0 0-6-6Z"/><path d="M7 17h10M8 21h8"/></svg>}/>
-                </>:<>
-                  <Opt accent onClick={()=>{setScanner({phase:"camera",meal:menu.meal,frame:{l:9,t:26,w:82,h:48},progress:0});setFoodCreateMenu(null);}} title="Scan Nutrition Label" sub="Point your camera at the Nutrition Facts panel and we'll fill in the values" icon={<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>}/>
-                  <Opt onClick={()=>{setFoodEditor({...makeFoodDraft(),_meal:menu.meal});setFoodCreateMenu(null);}} title="Manual Input" sub="Type in the nutrition yourself" icon={<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>}/>
-                </>}
-              </div>
-            </div>);})()}
-
-          {/* ═══════════ NUTRITION LABEL SCANNER ═══════════ */}
-          {scanner&&(()=>{const ph=scanner.phase;const fr=scanner.frame||{l:9,t:26,w:82,h:48};
-            const onFile=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>scanRunOcr(String(rd.result),scanner.meal);rd.readAsDataURL(f);};
-            const startDrag=(e,modeR)=>{e.preventDefault();e.stopPropagation();const box=scanBoxRef.current;if(!box)return;const rect=box.getBoundingClientRect();const sf={...fr};const sx=e.clientX,sy=e.clientY;
-              const move=ev=>{const dx=(ev.clientX-sx)/rect.width*100,dy=(ev.clientY-sy)/rect.height*100;setScanner(s=>{if(!s)return s;const f={...sf};if(modeR){f.w=Math.min(100-sf.l,Math.max(28,sf.w+dx));f.h=Math.min(100-sf.t,Math.max(16,sf.h+dy));}else{f.l=Math.min(100-sf.w,Math.max(0,sf.l+dx));f.t=Math.min(100-sf.h,Math.max(0,sf.t+dy));}return{...s,frame:f};});};
-              const up=()=>{window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",up);};window.addEventListener("pointermove",move);window.addEventListener("pointerup",up);};
-            const capture=()=>{const v=scanVideoRef.current,box=scanBoxRef.current;if(!v||!box||!v.videoWidth){return;}const vw=v.videoWidth,vh=v.videoHeight,cw=box.clientWidth,ch=box.clientHeight;const scale=Math.max(cw/vw,ch/vh);const offX=(vw*scale-cw)/2,offY=(vh*scale-ch)/2;let sx=(cw*fr.l/100+offX)/scale,sy=(ch*fr.t/100+offY)/scale,sw=(cw*fr.w/100)/scale,sh=(ch*fr.h/100)/scale;sx=Math.max(0,Math.min(vw-1,sx));sy=Math.max(0,Math.min(vh-1,sy));sw=Math.min(vw-sx,sw);sh=Math.min(vh-sy,sh);const MAXW=2400,os=sw>MAXW?MAXW/sw:1;const cv=document.createElement("canvas");cv.width=Math.max(1,Math.round(sw*os));cv.height=Math.max(1,Math.round(sh*os));const cx=cv.getContext("2d");cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality="high";cx.drawImage(v,sx,sy,sw,sh,0,0,cv.width,cv.height);scanRunOcr(cv.toDataURL("image/jpeg",0.95),scanner.meal);};
-            return(<div style={{position:"fixed",inset:0,zIndex:700,background:"#05070C",display:"flex",flexDirection:"column"}}>
-              {ph==="camera"&&<>
-                <div ref={scanBoxRef} style={{position:"relative",flex:1,overflow:"hidden",touchAction:"none"}}>
-                  <video ref={scanVideoRef} autoPlay playsInline muted style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}}/>
-                  {/* scan frame */}
-                  <div onPointerDown={e=>startDrag(e,false)} style={{position:"absolute",left:`${fr.l}%`,top:`${fr.t}%`,width:`${fr.w}%`,height:`${fr.h}%`,border:`2px solid ${C.accent}`,borderRadius:12,boxShadow:"0 0 0 9999px rgba(0,0,0,0.58)",cursor:"move",touchAction:"none"}}>
-                    <div style={{position:"absolute",top:-1,left:-1,width:18,height:18,borderTop:`3px solid ${C.accentBright||C.accent}`,borderLeft:`3px solid ${C.accentBright||C.accent}`,borderTopLeftRadius:12}}/>
-                    <div style={{position:"absolute",top:-1,right:-1,width:18,height:18,borderTop:`3px solid ${C.accentBright||C.accent}`,borderRight:`3px solid ${C.accentBright||C.accent}`,borderTopRightRadius:12}}/>
-                    <div style={{position:"absolute",bottom:-1,left:-1,width:18,height:18,borderBottom:`3px solid ${C.accentBright||C.accent}`,borderLeft:`3px solid ${C.accentBright||C.accent}`,borderBottomLeftRadius:12}}/>
-                    <div onPointerDown={e=>startDrag(e,true)} style={{position:"absolute",bottom:-11,right:-11,width:28,height:28,borderRadius:"50%",background:C.accent,border:"3px solid #05070C",cursor:"nwse-resize",touchAction:"none",display:"flex",alignItems:"center",justifyContent:"center"}}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#05140D" strokeWidth="3" strokeLinecap="round"><path d="M8 20h12M20 8v12"/></svg></div>
-                  </div>
-                  <div style={{position:"absolute",top:14,left:0,right:0,display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 16px"}}>
-                    <button className="press" onClick={()=>setScanner(null)} style={{background:"rgba(0,0,0,0.5)",border:"none",borderRadius:20,padding:"9px 15px",color:"#fff",fontSize:13,fontWeight:700,fontFamily:FN.b,cursor:"pointer"}}>Cancel</button>
-                  </div>
-                  <div style={{position:"absolute",top:60,left:0,right:0,textAlign:"center",padding:"0 24px"}}><span style={{background:"rgba(0,0,0,0.5)",color:"#fff",fontSize:12,fontWeight:600,padding:"7px 13px",borderRadius:20,fontFamily:FN.b}}>Fill the frame with the Nutrition Facts panel · hold steady, good light, avoid glare · drag to move, pull the corner to resize</span></div>
-                </div>
-                <div style={{padding:"18px 20px 26px",background:"#05070C",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
-                  <label className="press" style={{cursor:"pointer",color:"#9AA6B6",fontSize:11.5,fontWeight:700,fontFamily:FN.b,width:72,textAlign:"center"}}>Photo<input type="file" accept="image/*" onChange={onFile} style={{display:"none"}}/></label>
-                  <button className="press" onClick={capture} style={{width:72,height:72,borderRadius:"50%",background:"#fff",border:`5px solid ${C.accent}`,cursor:"pointer",boxShadow:`0 0 20px ${C.accent}66`}}/>
-                  <button className="press" onClick={()=>{setFoodEditor({...makeFoodDraft(),_meal:scanner.meal});setScanner(null);}} style={{background:"transparent",border:"none",color:"#9AA6B6",fontSize:11.5,fontWeight:700,fontFamily:FN.b,cursor:"pointer",width:72,textAlign:"center"}}>Type it</button>
-                </div>
-              </>}
-              {ph==="nocam"&&<div style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"30px 26px",textAlign:"center"}}>
-                <div style={{width:64,height:64,borderRadius:18,background:C.surfaceDim,display:"flex",alignItems:"center",justifyContent:"center",marginBottom:18,color:C.textDim}}><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3Z"/><circle cx="12" cy="13" r="3"/><path d="M2 2l20 20"/></svg></div>
-                <div style={{fontSize:16,fontWeight:800,color:"#fff",fontFamily:FN.h,marginBottom:8}}>Camera unavailable</div>
-                <div style={{fontSize:12.5,color:"#9AA6B6",fontWeight:500,marginBottom:24,maxWidth:300,lineHeight:1.5}}>{scanner.error?"We couldn't open the camera. You can upload a photo of the label instead, or enter it manually.":"You can upload a photo of the label instead, or enter it manually."}</div>
-                <label className="press" style={{...btnB,cursor:"pointer",marginBottom:10,width:240,textAlign:"center"}}>Upload a photo<input type="file" accept="image/*" onChange={onFile} style={{display:"none"}}/></label>
-                <button className="press" onClick={()=>{setFoodEditor({...makeFoodDraft(),_meal:scanner.meal});setScanner(null);}} style={{...btnG,width:240}}>Enter manually</button>
-                <button className="press" onClick={()=>setScanner(null)} style={{background:"transparent",border:"none",color:"#6B7585",fontSize:12.5,fontWeight:600,marginTop:16,cursor:"pointer"}}>Cancel</button>
-              </div>}
-              {ph==="processing"&&<div style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"30px 26px"}}>
-                <div style={{position:"relative",width:"82%",maxWidth:320,borderRadius:16,overflow:"hidden",border:`1px solid rgba(255,255,255,0.12)`,marginBottom:26}}>
-                  <img src={scanner.image} alt="" style={{width:"100%",display:"block",opacity:0.85}}/>
-                  <div className="scan-line" style={{position:"absolute",left:"5%",right:"5%",height:3,background:`linear-gradient(90deg,transparent,${C.accent},transparent)`,boxShadow:`0 0 14px ${C.accent}`,borderRadius:2}}/>
-                  <div style={{position:"absolute",inset:0,background:`linear-gradient(180deg,rgba(5,7,12,0.1),rgba(5,7,12,0.45))`}}/>
-                </div>
-                <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:12}}>{[0,1,2].map(i=>(<span key={i} className="scan-dot" style={{width:9,height:9,borderRadius:"50%",background:C.accent,animationDelay:`${i*0.18}s`}}/>))}</div>
-                <div style={{fontSize:15,fontWeight:800,color:"#fff",fontFamily:FN.h}}>{scanner.statusMsg||"Reading the label…"}</div>
-                <div style={{fontSize:12,color:"#9AA6B6",fontWeight:600,marginTop:6,fontFamily:FN.m,textAlign:"center",padding:"0 30px"}}>{scanner.progress?`${scanner.progress}%`:"Starting…"}</div>
-                <div style={{width:"72%",maxWidth:260,height:5,borderRadius:3,background:"rgba(255,255,255,0.12)",overflow:"hidden",marginTop:12}}><div style={{height:"100%",width:`${scanner.progress||6}%`,background:C.accent,borderRadius:3,transition:"width 0.3s ease"}}/></div>
-              </div>}
-              {ph==="error"&&<div style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"30px 26px",textAlign:"center"}}>
-                {scanner.image&&<img src={scanner.image} alt="" style={{width:120,borderRadius:12,marginBottom:18,border:`1px solid rgba(255,255,255,0.12)`}}/>}
-                <div style={{fontSize:16,fontWeight:800,color:"#fff",fontFamily:FN.h,marginBottom:8}}>Couldn't read the label</div>
-                <div style={{fontSize:12.5,color:"#9AA6B6",fontWeight:500,marginBottom:24,maxWidth:300,lineHeight:1.5}}>{scanner.error||"The text wasn't clear enough."} You can try again or enter the values manually — your photo is kept either way.</div>
-                <button className="press" onClick={()=>setScanner(s=>({...s,phase:"camera",error:""}))} style={{...btnB,width:240,marginBottom:10}}>Try again</button>
-                <button className="press" onClick={()=>{setFoodEditor({...makeFoodDraft(),_meal:scanner.meal,scanImage:scanner.image,scanText:scanner.scanText||""});setScanner(null);}} style={{...btnG,width:240}}>Enter manually (keep photo)</button>
-                <button className="press" onClick={()=>setScanner(null)} style={{background:"transparent",border:"none",color:"#6B7585",fontSize:12.5,fontWeight:600,marginTop:16,cursor:"pointer"}}>Cancel</button>
-              </div>}
-            </div>);})()}
-
-          {/* ═══════════ INLINE NEW-INGREDIENT CREATOR (saves to global library, adds to recipe) ═══════════ */}
-          {ingEditor&&(()=>{const d=ingEditor;const set=patch=>setIngEditor(f=>({...f,...patch}));
-            const setNutr=(id,val)=>setIngEditor(f=>({...f,nutr:{...f.nutr,[id]:val}}));
-            const toggleGroup=gi=>setIngEditor(f=>({...f,expand:{...f.expand,[gi]:!(f.expand||{})[gi]}}));
-            const sg=+d.serving.grams;const dup=d.name.trim()?findFoodByIdentity(d.name,d.brand):null;
-            const canAdd=d.name.trim()&&sg>0;
-            const addIng=()=>{if(!canAdd)return;let foodId;
-              if(dup){foodId=dup.id;}
-              else{const nutr={};Object.keys(d.nutr||{}).forEach(k=>{const raw=d.nutr[k];if(raw===""||raw===null||raw===undefined)return;const v=+raw;if(isNaN(v)||v<0)return;nutr[k]=v;});const item={id:uid(),kind:"food",name:d.name.trim(),brand:d.brand.trim(),category:"food",serving:{label:(d.serving.label||"").trim()||"serving",grams:sg},nutr,illo:illoKey(d.name),createdAt:Date.now()};dietSaveFood(item);foodId=item.id;}
-              const amt=+d.amount>0?+d.amount:sg;
-              setFoodEditor(ff=>({...ff,ingredients:[...(ff.ingredients||[]),{foodId,grams:String(amt)}]}));
-              setIngEditor(null);
-            };
-            return(<div style={{position:"fixed",inset:0,zIndex:600,display:"flex",alignItems:"flex-end",justifyContent:"center"}} onClick={()=>setIngEditor(null)}>
-              <div className="overlay-bg" style={{position:"absolute",inset:0,background:"rgba(5,8,16,0.78)",backdropFilter:"blur(8px)"}}/>
-              <div onClick={e=>e.stopPropagation()} className="d-sheet" style={{position:"relative",background:C.bg,width:"100%",maxWidth:560,height:"90vh",borderTopLeftRadius:22,borderTopRightRadius:22,border:`1px solid ${C.hairline}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
-                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"16px 18px 12px",borderBottom:`1px solid ${C.hairline}`}}>
-                  <button className="press" onClick={()=>setIngEditor(null)} style={{background:"transparent",border:"none",color:C.textDim,fontSize:14,fontWeight:600,fontFamily:FN.b,cursor:"pointer"}}>Cancel</button>
-                  <span style={{fontSize:14.5,fontWeight:800,color:C.text,fontFamily:FN.h}}>New Ingredient</span>
-                  <button className="press" onClick={addIng} disabled={!canAdd} style={{background:"transparent",border:"none",color:canAdd?C.accent:C.textDim,fontSize:14,fontWeight:800,fontFamily:FN.b,cursor:canAdd?"pointer":"default",opacity:canAdd?1:0.5}}>Add</button>
-                </div>
-                <div className="hide-scroll" style={{flex:1,overflowY:"auto",padding:"16px 18px 24px"}}>
-                  <div style={{fontSize:11,color:C.textDim,fontWeight:500,marginBottom:16,lineHeight:1.5}}>Create an ingredient on the fly — it's saved to your global food library and becomes searchable everywhere, not locked to this recipe.</div>
-                  <label style={{fontSize:10.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.06em",display:"block",marginBottom:6}}>Name</label>
-                  <input value={d.name} onChange={e=>set({name:e.target.value})} placeholder="e.g. Feta Cheese" style={{...dietInp,marginBottom:dup?6:12}}/>
-                  {dup&&<div style={{fontSize:10.5,color:C.gold||C.accent,fontWeight:600,marginBottom:12,display:"flex",alignItems:"center",gap:6}}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4m0 4h.01"/></svg>“{dup.name}” already exists — it'll be reused instead of duplicated.</div>}
-                  <label style={{fontSize:10.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.06em",display:"block",marginBottom:6}}>Brand <span style={{textTransform:"none",fontWeight:500}}>(optional)</span></label>
-                  <input value={d.brand} onChange={e=>set({brand:e.target.value})} placeholder="Brand" style={{...dietInp,marginBottom:16}}/>
-                  <div style={{display:"flex",gap:10,marginBottom:12}}>
-                    <div style={{flex:1.4}}><label style={{fontSize:10.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",display:"block",marginBottom:6}}>Serving name</label><input value={d.serving.label} onChange={e=>set({serving:{...d.serving,label:e.target.value}})} placeholder="1 oz, 1 cup…" style={dietInp}/></div>
-                    <div style={{flex:1}}><label style={{fontSize:10.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",display:"block",marginBottom:6}}>Weight (g)</label><input type="number" inputMode="decimal" value={d.serving.grams} onChange={e=>set({serving:{...d.serving,grams:e.target.value}})} placeholder="grams" style={{...dietInp,borderColor:(sg>0||d.serving.grams==="")?C.hairline:C.red}}/></div>
-                  </div>
-                  <div style={{marginBottom:18}}><label style={{fontSize:10.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",display:"block",marginBottom:6}}>Amount used in recipe (g) <span style={{textTransform:"none",fontWeight:500}}>— defaults to one serving</span></label><input type="number" inputMode="decimal" value={d.amount} onChange={e=>set({amount:e.target.value})} placeholder={sg>0?String(sg):"grams"} style={dietInp}/></div>
-                  {dup?<div style={{background:C.surface,border:`1px solid ${C.hairline}`,borderRadius:12,padding:"14px 15px",fontSize:12,color:C.textSec,fontFamily:FN.b,lineHeight:1.5}}>This matches a food already in your library, so its saved nutrition will be used. Clear the name or rename it to create a brand-new ingredient.</div>:<>
-                  {NUT_GROUPS.map((gname,gi)=>{const nuts=NUTRIENTS.filter(n=>n.group===gi);const open=(d.expand||{})[gi];const filled=nuts.filter(n=>{const v=(d.nutr||{})[n.id];return v!==""&&v!==null&&v!==undefined;}).length;return(
-                    <div key={gi} style={{border:`1px solid ${C.hairline}`,borderRadius:12,marginBottom:10,overflow:"hidden"}}>
-                      <button className="press" onClick={()=>toggleGroup(gi)} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",padding:"12px 14px",background:C.surface,border:"none",cursor:"pointer"}}>
-                        <span style={{fontSize:12.5,fontWeight:800,color:C.text,fontFamily:FN.b}}>{gname}</span>
-                        <span style={{display:"flex",alignItems:"center",gap:8}}>{filled>0&&<span style={{fontSize:9.5,fontWeight:800,color:C.accent,background:C.accentSoft,borderRadius:6,padding:"2px 7px"}}>{filled}</span>}<span style={{color:C.textDim,fontSize:12,transform:open?"rotate(180deg)":"none",transition:"transform 0.2s"}}>▾</span></span>
-                      </button>
-                      {open&&<div style={{padding:"4px 14px 14px",display:"grid",gridTemplateColumns:"1fr 1fr",gap:9}}>{nuts.map(n=>(
-                        <div key={n.id}>
-                          <label style={{display:"flex",alignItems:"center",gap:6,marginBottom:5}}>{nutBadge(n.id,20)}<span style={{fontSize:10.5,fontWeight:600,color:C.textSec,fontFamily:FN.b,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{n.name}</span></label>
-                          <div style={{display:"flex",alignItems:"center",gap:5}}>
-                            <input type="number" inputMode="decimal" value={(d.nutr||{})[n.id]??""} onChange={e=>setNutr(n.id,e.target.value)} placeholder="—" style={{...dietInp,padding:"9px 10px",fontSize:13}}/>
-                            <span style={{fontSize:9.5,color:C.textDim,fontWeight:700,minWidth:26}}>{n.unit}</span>
-                          </div>
-                        </div>))}</div>}
-                    </div>);})}
-                  </>}
-                </div>
-              </div>
-            </div>);})()}
-
-          {/* ═══════════ DASHBOARD VARIABLE PICKER ═══════════ */}
-          <Overlay open={dietVarPicker} onClose={()=>setDietVarPicker(false)} title="Customize Dashboard" wide>
-            <div style={{display:"flex",gap:9,marginBottom:14}}>
-              <input value={dietVarSearch} onChange={e=>setDietVarSearch(e.target.value)} placeholder="Search nutrients…" style={{...dietInp,flex:1}}/>
-              <button className="press" onClick={()=>setDietDashVars(NUTRIENTS.map(n=>n.id))} style={{...btnG,fontSize:11,whiteSpace:"nowrap"}}>All</button>
-              <button className="press" onClick={()=>setDietDashVars([])} style={{...btnG,fontSize:11,whiteSpace:"nowrap"}}>None</button>
-            </div>
-            <div style={{maxHeight:"52vh",overflowY:"auto"}} className="hide-scroll">
-              {NUT_GROUPS.map((gname,gi)=>{const q=dietVarSearch.trim().toLowerCase();const nuts=NUTRIENTS.filter(n=>n.group===gi&&(!q||n.name.toLowerCase().includes(q)));if(!nuts.length)return null;return(
-                <div key={gi} style={{marginBottom:14}}>
-                  <div style={{fontSize:10.5,fontWeight:800,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.08em",marginBottom:8}}>{gname}</div>
-                  {nuts.map(n=>{const on=dietDashVars.includes(n.id);return(
-                    <div key={n.id} onClick={()=>setDietDashVars(prev=>on?prev.filter(x=>x!==n.id):[...prev,n.id])} className="press" style={{display:"flex",alignItems:"center",gap:11,padding:"9px 4px",cursor:"pointer",borderBottom:`1px solid ${C.hairline}`}}>
-                      {nutBadge(n.id,26)}
-                      <div style={{flex:1}}><div style={{fontSize:13,fontWeight:600,color:C.text,fontFamily:FN.b}}>{n.name}</div><div style={{fontSize:10,color:C.textDim,fontWeight:600}}>{n.unit}</div></div>
-                      <div style={{width:22,height:22,borderRadius:6,border:on?"none":`2px solid ${C.textDim}`,background:on?C.accent:"transparent",display:"flex",alignItems:"center",justifyContent:"center"}}>{on&&<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={C.btnText} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5"/></svg>}</div>
-                    </div>);})}
-                </div>);})}
-            </div>
-          </Overlay>
-
-          {/* ═══════════ ANALYTICS METRIC CONFIG ═══════════ */}
-          <Overlay open={anCardCfg!==null} onClose={()=>setAnCardCfg(null)} title={anCardCfg==="new"?"Add Metric":"Change Metric"} wide>
-            <div style={{maxHeight:"58vh",overflowY:"auto"}} className="hide-scroll">
-              {NUT_GROUPS.map((gname,gi)=>{const nuts=NUTRIENTS.filter(n=>n.group===gi);return(
-                <div key={gi} style={{marginBottom:12}}>
-                  <div style={{fontSize:10.5,fontWeight:800,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.08em",marginBottom:8}}>{gname}</div>
-                  {nuts.map(n=>{const chosen=anCardCfg!=="new"&&dietAnalyticsVars[anCardCfg]===n.id;const used=dietAnalyticsVars.includes(n.id);return(
-                    <div key={n.id} onClick={()=>{setDietAnalyticsVars(prev=>{if(anCardCfg==="new"){if(prev.length>=4||prev.includes(n.id))return prev;return[...prev,n.id];}const c=[...prev];c[anCardCfg]=n.id;return c;});setAnCardCfg(null);}} className="press" style={{display:"flex",alignItems:"center",gap:11,padding:"9px 4px",cursor:"pointer",borderBottom:`1px solid ${C.hairline}`,opacity:(anCardCfg==="new"&&used)?0.4:1}}>
-                      {nutBadge(n.id,26)}<div style={{flex:1,fontSize:13,fontWeight:600,color:C.text,fontFamily:FN.b}}>{n.name}</div>{chosen&&<span style={{fontSize:10,color:C.accent,fontWeight:800}}>Current</span>}{anCardCfg==="new"&&used&&<span style={{fontSize:10,color:C.textDim,fontWeight:700}}>Added</span>}
-                    </div>);})}
-                </div>);})}
-            </div>
-            {anCardCfg!=="new"&&<button className="press" onClick={()=>{setDietAnalyticsVars(prev=>prev.filter((_,i)=>i!==anCardCfg));setAnCardCfg(null);}} style={{...btnG,width:"100%",marginTop:8,color:C.red,borderColor:C.red+"55"}}>Remove this metric</button>}
-          </Overlay>
-
-          {/* ═══════════ TREND VARIABLE PICKER ═══════════ */}
-          <Overlay open={dietTrendPick} onClose={()=>setDietTrendPick(false)} title="Trend Variable" wide>
-            <div style={{maxHeight:"62vh",overflowY:"auto"}} className="hide-scroll">
-              {NUT_GROUPS.map((gname,gi)=>{const nuts=NUTRIENTS.filter(n=>n.group===gi);return(
-                <div key={gi} style={{marginBottom:12}}>
-                  <div style={{fontSize:10.5,fontWeight:800,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.08em",marginBottom:8}}>{gname}</div>
-                  {nuts.map(n=>{const on=dietTrendVar===n.id;return(<div key={n.id} onClick={()=>{setDietTrendVar(n.id);setDietTrendPick(false);}} className="press" style={{display:"flex",alignItems:"center",gap:11,padding:"9px 4px",cursor:"pointer",borderBottom:`1px solid ${C.hairline}`}}>{nutBadge(n.id,26)}<div style={{flex:1,fontSize:13,fontWeight:600,color:C.text,fontFamily:FN.b}}>{n.name}</div>{on&&<span style={{fontSize:10,color:C.accent,fontWeight:800}}>Shown</span>}</div>);})}
-                </div>);})}
-            </div>
-          </Overlay>
-
-          {/* ═══════════ DAILY TARGETS ═══════════ */}
-          <Overlay open={showDietTargets} onClose={()=>setShowDietTargets(false)} title="Daily Targets" wide>
-            <div style={{fontSize:11.5,color:C.textDim,fontWeight:500,marginBottom:16,lineHeight:1.5}}>Set the daily goals you want to track against. Blank = no target (the metric still logs, it just won't show progress). Changing a target never alters past entries.</div>
-            <div style={{maxHeight:"56vh",overflowY:"auto"}} className="hide-scroll">
-              {(()=>{const ids=Array.from(new Set([...dietDashVars,...Object.keys(dietTargets)]));ids.sort((a,b)=>NUTRIENTS.findIndex(n=>n.id===a)-NUTRIENTS.findIndex(n=>n.id===b));return ids.map(id=>{const n=NUT_BY_ID[id];if(!n)return null;return(
-                <div key={id} style={{display:"flex",alignItems:"center",gap:11,padding:"8px 2px",borderBottom:`1px solid ${C.hairline}`}}>
-                  {nutBadge(id,26)}<div style={{flex:1,fontSize:13,fontWeight:600,color:C.text,fontFamily:FN.b}}>{n.name}</div>
-                  <input type="number" inputMode="decimal" value={dietTargets[id]??""} onChange={e=>{const v=e.target.value;setDietTargets(prev=>{const c={...prev};if(v==="")delete c[id];else c[id]=Math.max(0,+v||0);return c;});}} placeholder="—" style={{...dietInp,width:92,textAlign:"center",padding:"9px 8px"}}/>
-                  <span style={{fontSize:10,color:C.textDim,fontWeight:700,minWidth:30}}>{n.unit}</span>
-                </div>);});})()}
-            </div>
-            <div style={{marginTop:14}}>
-              <label style={{fontSize:10.5,fontWeight:700,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.06em",display:"block",marginBottom:7}}>Add another target</label>
-              <select value="" onChange={e=>{const id=e.target.value;if(id)setDietTargets(prev=>({...prev,[id]:defDietTargets[id]||0}));}} style={dietInp}>
-                <option value="">Choose a nutrient…</option>
-                {NUTRIENTS.filter(n=>dietTargets[n.id]===undefined&&!dietDashVars.includes(n.id)).map(n=>(<option key={n.id} value={n.id}>{n.name}</option>))}
-              </select>
-            </div>
-          </Overlay>
-
-          {/* ═══════════ CONFIRM ═══════════ */}
-          {dietConfirm&&<div style={{position:"fixed",inset:0,zIndex:620,display:"flex",alignItems:"center",justifyContent:"center",padding:24}} onClick={()=>setDietConfirm(null)}>
-            <div className="overlay-bg" style={{position:"absolute",inset:0,background:"rgba(5,8,16,0.75)",backdropFilter:"blur(8px)"}}/>
-            <div onClick={e=>e.stopPropagation()} style={{position:"relative",background:C.surface,borderRadius:18,padding:24,maxWidth:360,border:`1px solid ${C.hairline}`}}>
-              <div style={{fontSize:14,fontWeight:600,color:C.text,fontFamily:FN.b,lineHeight:1.5,marginBottom:20}}>{dietConfirm.msg}</div>
-              <div style={{display:"flex",gap:10}}>
-                <button className="press" onClick={()=>setDietConfirm(null)} style={{...btnG,flex:1}}>Cancel</button>
-                <button className="press" onClick={()=>{dietConfirm.onYes&&dietConfirm.onYes();setDietConfirm(null);}} style={{...btnB,flex:1,background:C.red,color:"#fff"}}>{dietConfirm.label||"Confirm"}</button>
-              </div>
-            </div>
-          </div>}
-
-        </div>}
-
         {menuTab==="workout"&&<div className="tab-content">
           {/* ═══ HEALTH SUB-NAV ═══ */}
           {/* Health nav — two primary tabs (Sleep folded into Progress), large, centered, evenly spread */}
-          <div style={{display:"flex",gap:10,marginBottom:20}}>{[{k:"workouts",l:"My Workouts"},...(dietEnabled?[{k:"diet",l:"Diet"}]:[]),{k:"progress",l:"Progress"}].map(v=>{const on=gView===v.k;return(<button key={v.k} onClick={()=>{setGView(v.k);if(v.k!=="workouts")setGSplit(null);}} style={{flex:1,padding:"14px 0",borderRadius:14,border:`1px solid ${on?C.accent:C.hairline}`,background:on?C.accent:"transparent",color:on?C.btnText:C.textDim,fontSize:13.5,fontWeight:800,fontFamily:FN.b,cursor:"pointer",textTransform:"uppercase",letterSpacing:"0.05em",transition:"all 0.2s ease"}}>{v.l}</button>);})}</div>
+          <div style={{display:"flex",gap:10,marginBottom:20}}>{[{k:"workouts",l:"My Workouts"},{k:"progress",l:"Progress"}].map(v=>{const on=gView===v.k;return(<button key={v.k} onClick={()=>{setGView(v.k);if(v.k!=="workouts")setGSplit(null);}} style={{flex:1,padding:"14px 0",borderRadius:14,border:`1px solid ${on?C.accent:C.hairline}`,background:on?C.accent:"transparent",color:on?C.btnText:C.textDim,fontSize:13.5,fontWeight:800,fontFamily:FN.b,cursor:"pointer",textTransform:"uppercase",letterSpacing:"0.05em",transition:"all 0.2s ease"}}>{v.l}</button>);})}</div>
 
           {/* ═══════════ MY WORKOUTS ═══════════ */}
           {gView==="workouts"&&!gSplit&&<div>
@@ -7352,281 +6356,6 @@ ${body}
             <button className="press" onClick={saveWk} disabled={savingWk} style={{width:"100%",background:savingWk?C.green:clr,border:"none",borderRadius:12,padding:"15px 0",color:"#fff",fontSize:14.5,fontWeight:800,letterSpacing:"0.03em",cursor:savingWk?"default":"pointer",marginTop:2,transition:"background 0.2s ease",display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>{savingWk?<><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round"><path d="M20 6 9 17l-5-5"/></svg>Saved!</>:"Save Workout"}</button>
           </div>);})()}
 
-          {/* ═══════════ DIET ═══════════ */}
-          {gView==="diet"&&dietEnabled&&(()=>{
-            const g=dietGoals,d=dietDay;
-            const isToday=dietDate===dk(now);
-            const isFuture=pd(dietDate)>new Date(dk(now));
-            const calLeft=Math.max(0,(g.calories||0)-(d.calories||0));
-            const calClr=progressColor((d.calories||0)/(g.calories||1)*100);
-            const carbClr=progressColor((d.carbs||0)/(g.carbs||1)*100);
-            const macroCards=[{k:"protein"},{k:"carbs"},{k:"fat"}];
-            const totalMacroG=(d.protein||0)+(d.carbs||0)+(d.fat||0);
-            // Scrolling date strip centered on the selected day — go back to backfill, forward to plan ahead.
-            const dietCalDays=[];
-            for(let i=-14;i<=14;i++){const dt=pd(dietDate);dt.setDate(dt.getDate()+i);const k=dk(dt);const cal=(diet[k]||{}).calories||0;dietCalDays.push({key:k,cal,isToday:k===dk(now),isFuture:pd(k)>new Date(dk(now)),dayNum:dt.getDate(),dayName:dt.toLocaleDateString("en-US",{weekday:"short"}).slice(0,2)});}
-            return(<div>
-              {/* Scrolling calendar — tap any day to log; past = backfill, future = plan ahead */}
-              <div ref={dietCalRef} className="hide-scroll" style={{display:"flex",gap:4,overflowX:"auto",padding:"4px 0",marginBottom:8}}>
-                {dietCalDays.map((dy,i)=>{const sel=dietDate===dy.key;return(
-                  <div key={i} onClick={()=>setDietDate(dy.key)} style={{flex:"0 0 48px",textAlign:"center",padding:"6px 2px",borderRadius:8,cursor:"pointer",background:sel?C.accent:dy.cal>0?C.accentSoft:"transparent",border:sel?"1px solid transparent":dy.isToday?`1px solid ${C.accent}`:`1px solid ${C.hairline}`,transition:"all 0.2s ease",opacity:dy.isFuture&&!sel?0.65:1}}>
-                    <div style={{fontSize:9,fontWeight:600,color:sel?"#0B1120":C.textDim,textTransform:"uppercase",letterSpacing:"0.04em"}}>{dy.dayName}</div>
-                    <div className="hero-num" style={{fontSize:16,color:sel?"#0B1120":dy.isToday?C.accent:C.text}}>{dy.dayNum}</div>
-                    <div style={{fontFamily:FN.m,fontSize:8,fontWeight:600,color:sel?"rgba(11,17,32,0.7)":dy.cal>0?C.accent:C.textDim,marginTop:1}}>{dy.cal>0?Math.round(dy.cal):"·"}</div>
-                  </div>
-                );})}
-              </div>
-              {/* Selected-day label + quick jump to Today */}
-              <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:8,marginBottom:16}}>
-                <span style={{fontSize:14,fontWeight:700,color:C.text}}>{isToday?"Today":pd(dietDate).toLocaleDateString("en-US",{weekday:"long"})}</span>
-                <span style={{fontSize:11,color:C.textDim,fontFamily:FN.m}}>{pd(dietDate).toLocaleDateString("en-US",{month:"short",day:"numeric"})}</span>
-                {isFuture&&<span style={{fontSize:8,fontWeight:700,color:C.accent,background:C.accentSoft,borderRadius:4,padding:"2px 6px",textTransform:"uppercase",letterSpacing:"0.04em"}}>Planned</span>}
-                {!isToday&&<button onClick={()=>setDietDate(dk(now))} style={{fontSize:9,fontWeight:700,color:C.textDim,background:"transparent",border:`1px solid ${C.hairline}`,borderRadius:6,padding:"3px 8px",cursor:"pointer",fontFamily:FN.b}}>Today</button>}
-              </div>
-
-              {/* Sub-tabs: Today (log) vs Trends (analytics) — calm, grouped, à la Focus */}
-              <div style={{display:"flex",gap:6,marginBottom:16}}>
-                {[{k:"today",l:"Today"},{k:"trends",l:"Trends"}].map(t=>{const on=dietSub===t.k;return(
-                  <button key={t.k} onClick={()=>setDietSub(t.k)} style={{flex:1,padding:"9px 0",borderRadius:10,border:`1px solid ${on?C.accent:C.hairline}`,background:on?C.accent:"transparent",color:on?C.btnText:C.textDim,fontSize:12,fontWeight:800,fontFamily:FN.b,cursor:"pointer",textTransform:"uppercase",letterSpacing:"0.06em",transition:"all 0.2s ease"}}>{t.l}</button>
-                );})}
-              </div>
-
-              {dietSub==="today"&&<>
-              {/* Calories + Water side by side — each with its own completion ring */}
-              {(()=>{
-                const cupOz=Math.max(1,g.cupOz||8);
-                const goalOz=Math.max(cupOz,g.water||64);
-                const consumed=d.water||0;
-                const numCups=Math.max(1,Math.ceil(goalOz/cupOz));
-                const cap=numCups*cupOz;
-                const colCard={...card,marginBottom:0,display:"flex",flexDirection:"column",alignItems:"center",padding:"14px 10px"};
-                return(
-                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:14,alignItems:"stretch"}}>
-                  {/* Calories */}
-                  <div style={colCard}>
-                    <div style={{...lbl,margin:"0 0 10px"}}>Calories</div>
-                    <Ring value={d.calories||0} goal={g.calories||1} size={84} stroke={9} color={calClr}>
-                      <div style={{fontSize:17,fontWeight:800,color:C.text,fontFamily:FN.m,lineHeight:1}}>{Math.round(d.calories||0)}</div>
-                      <div style={{fontSize:7,color:C.textDim,fontWeight:600,textTransform:"uppercase",letterSpacing:"0.06em"}}>of {g.calories}</div>
-                    </Ring>
-                    <div style={{marginTop:"auto",paddingTop:10,textAlign:"center"}}>
-                      <div style={{fontSize:24,fontWeight:800,color:calClr,fontFamily:FN.m,lineHeight:1}}>{calLeft}</div>
-                      <div style={{fontSize:9,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.05em",marginTop:3}}>left</div>
-                    </div>
-                  </div>
-                  {/* Water — same ring, cups kept because that visual works */}
-                  <div style={colCard}>
-                    <div style={{...lbl,margin:"0 0 10px"}}>Water</div>
-                    <Ring value={consumed} goal={goalOz} size={84} stroke={9} color={MACRO.water.color}>
-                      <div style={{fontSize:17,fontWeight:800,color:C.text,fontFamily:FN.m,lineHeight:1}}>{Math.round(consumed)}</div>
-                      <div style={{fontSize:7,color:C.textDim,fontWeight:600,textTransform:"uppercase",letterSpacing:"0.06em"}}>of {goalOz} oz</div>
-                    </Ring>
-                    <div style={{display:"flex",flexWrap:"wrap",gap:4,justifyContent:"center",marginTop:10}}>
-                      {Array.from({length:numCups}).map((_,i)=>{
-                        const lvl=Math.max(0,Math.min(1,(consumed-i*cupOz)/cupOz));
-                        const filled=lvl>=1;
-                        return(<button key={i} onClick={()=>setDietMetric("water",Math.min(cap,(i+1)*cupOz===consumed?i*cupOz:(i+1)*cupOz))} title={`${cupOz} oz`} style={{width:14,height:19,padding:1.5,borderRadius:4,border:`1px solid ${filled?MACRO.water.color:C.hairline}`,background:"transparent",cursor:"pointer",display:"flex",alignItems:"flex-end"}}>
-                          <div style={{width:"100%",height:`${lvl*100}%`,background:filled?MACRO.water.color:`${MACRO.water.color}88`,borderRadius:2,transition:"height 0.3s ease"}}/>
-                        </button>);
-                      })}
-                    </div>
-                    <div style={{display:"flex",gap:6,marginTop:"auto",paddingTop:10,width:"100%"}}>
-                      <button onClick={()=>setDietMetric("water",Math.max(0,consumed-cupOz))} style={{...btnG,flex:1,padding:"7px 0",fontSize:11}}>−</button>
-                      <button onClick={()=>setDietMetric("water",Math.min(cap,consumed+cupOz))} style={{...btnB,flex:1,padding:"7px 0",fontSize:11}}>+{cupOz}oz</button>
-                    </div>
-                  </div>
-                </div>);
-              })()}
-
-              {/* Macro bars */}
-              <div style={{...card,marginBottom:14}}>
-                {[["Calories",d.calories||0,g.calories||1,calClr,""],["Protein",d.protein||0,g.protein||1,MACRO.protein.color,"g"],["Carbs",d.carbs||0,g.carbs||1,carbClr,"g"],["Fat",d.fat||0,g.fat||1,MACRO.fat.color,"g"]].map(([label,val,goal,color,unit])=>{const pct=Math.min(100,val/goal*100);return(
-                  <div key={label} style={{marginBottom:11}}>
-                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:5}}><span style={{fontSize:11,fontWeight:700,color,textTransform:"uppercase",letterSpacing:"0.04em"}}>{label}</span><span style={{fontSize:12,fontFamily:FN.m,color:C.text}}><b style={{fontWeight:800}}>{Math.round(val)}</b><span style={{color:C.textDim}}> / {goal}{unit}</span></span></div>
-                    <div style={{height:9,background:C.surfaceDim,borderRadius:5,overflow:"hidden"}}><div style={{height:"100%",width:`${pct}%`,background:color,borderRadius:5,transition:"width 0.5s ease, background 0.4s ease"}}/></div>
-                  </div>
-                );})}
-              </div>
-
-              {/* ── FOOD LOG lives at the bottom of Today; analytics move to Trends ── */}
-              {/* Open the full Food Database as a drawer (it used to be its own tab) */}
-              <button onClick={()=>setShowFoodDB(true)} className="press" style={{display:"flex",alignItems:"center",justifyContent:"center",gap:8,width:"100%",padding:"13px 0",marginBottom:12,borderRadius:12,border:`1px solid ${C.hairline}`,background:C.surfaceDim,color:C.text,fontSize:12.5,fontWeight:700,fontFamily:FN.b,cursor:"pointer"}}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={C.accent} strokeWidth="2.2" strokeLinecap="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                Browse Food Database
-                <span style={{fontSize:10,color:C.textDim,fontFamily:FN.m}}>{foodDB.length}</span>
-              </button>
-
-
-              {/* Add a new food — collapsed by default (search + quick-add are primary) */}
-              {(()=>{const match=foodDB.find(x=>x.name.toLowerCase()===(dietAdd.name||"").trim().toLowerCase());return(
-              <div style={{...card,marginBottom:12,padding:showAddFood?"16px":"0"}}>
-                <button onClick={()=>setShowAddFood(s=>!s)} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",background:"transparent",border:"none",cursor:"pointer",padding:showAddFood?"0 0 12px":"14px 16px",textAlign:"left"}}><span style={{...lbl,margin:0}}>Add a New Food</span><span style={{fontSize:13,color:C.textDim,transform:showAddFood?"rotate(180deg)":"none",transition:"transform 0.2s ease"}}>▾</span></button>
-                {showAddFood&&<>
-                <input list="fooddb-names" value={dietAdd.name} onChange={e=>onDietField("name",e.target.value)} placeholder="What did you eat? (e.g. Chicken & rice)" style={{...inp,width:"100%",marginBottom:8}} onKeyDown={e=>{if(e.key==="Enter")commitDietAdd();}}/>
-                <datalist id="fooddb-names">{foodDB.map(f=><option key={f.id} value={f.name}/>)}</datalist>
-                {/* Amount — log by weight OR by servings (cups, slices, pieces…) */}
-                <div style={{marginBottom:10}}>
-                  <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:5}}>
-                    <div style={{fontSize:9,color:C.textDim,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.04em"}}>Amount</div>
-                    <div style={{display:"flex",gap:3,background:C.surfaceDim,borderRadius:7,padding:2}}>
-                      {[{k:"g",l:"Grams"},{k:"srv",l:"Servings"}].map(u=>{const on=(dietAdd.unit||"g")===u.k;return(
-                        <button key={u.k} onClick={()=>onDietField("unit",u.k)} style={{padding:"4px 10px",borderRadius:5,border:"none",background:on?C.accent:"transparent",color:on?C.btnText:C.textDim,fontSize:9.5,fontWeight:800,fontFamily:FN.b,cursor:"pointer",textTransform:"uppercase",letterSpacing:"0.04em"}}>{u.l}</button>
-                      );})}
-                    </div>
-                  </div>
-                  {(dietAdd.unit||"g")==="g"
-                    ?<input type="number" inputMode="decimal" value={dietAdd.grams} onChange={e=>onDietField("grams",e.target.value)} placeholder="e.g. 150" style={{...inp,width:"100%",boxSizing:"border-box",fontFamily:FN.m}} onKeyDown={e=>{if(e.key==="Enter")commitDietAdd();}}/>
-                    :<>
-                      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-                        <div>
-                          <div style={{fontSize:8,color:C.textDim,marginBottom:3,textTransform:"uppercase",letterSpacing:"0.04em"}}>How many</div>
-                          <input type="number" inputMode="decimal" step="0.5" value={dietAdd.servings} onChange={e=>onDietField("servings",e.target.value)} placeholder="e.g. 2" style={{...inp,width:"100%",boxSizing:"border-box",fontFamily:FN.m}} onKeyDown={e=>{if(e.key==="Enter")commitDietAdd();}}/>
-                        </div>
-                        <div>
-                          <div style={{fontSize:8,color:C.textDim,marginBottom:3,textTransform:"uppercase",letterSpacing:"0.04em"}}>Unit name</div>
-                          <input value={dietAdd.servingLabel} onChange={e=>onDietField("servingLabel",e.target.value)} placeholder="cup / slice" style={{...inp,width:"100%",boxSizing:"border-box"}}/>
-                        </div>
-                      </div>
-                      <div style={{marginTop:8}}>
-                        <div style={{fontSize:8,color:C.textDim,marginBottom:3,textTransform:"uppercase",letterSpacing:"0.04em"}}>Grams in one {(dietAdd.servingLabel||"serving").trim()||"serving"}</div>
-                        <input type="number" inputMode="decimal" value={dietAdd.servingSize} onChange={e=>onDietField("servingSize",e.target.value)} placeholder="e.g. 240" style={{...inp,width:"100%",boxSizing:"border-box",fontFamily:FN.m}} onKeyDown={e=>{if(e.key==="Enter")commitDietAdd();}}/>
-                      </div>
-                      {dietAddGrams(dietAdd)>0&&<div style={{fontSize:10,color:C.accent,fontFamily:FN.m,marginTop:6}}>= {dietAddGrams(dietAdd)}g total</div>}
-                    </>}
-                </div>
-                {match&&<div style={{fontSize:10,color:C.accent,marginBottom:8,fontFamily:FN.m,display:"flex",alignItems:"center",gap:5}}><span>✓</span><span>Saved food — macros auto-scale from {match.grams}g. Enter grams above.</span></div>}
-                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:10}}>
-                  {["calories","protein","carbs","fat"].map(k=>(<div key={k}><div style={{fontSize:9,color:MACRO[k].color,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.04em",marginBottom:3}}>{MACRO[k].label} ({MACRO[k].unit})</div><input type="number" value={dietAdd[k]} onChange={e=>setDietAdd(p=>({...p,[k]:e.target.value}))} placeholder="0" style={{...inp,textAlign:"center",fontFamily:FN.m}} onKeyDown={e=>{if(e.key==="Enter")commitDietAdd();}}/></div>))}
-                </div>
-                <button onClick={commitDietAdd} style={{...btnB,width:"100%"}}>Log to {isToday?"Today":"Day"}</button>
-                <div style={{fontSize:9,color:C.textDim,textAlign:"center",marginTop:8,fontFamily:FN.m}}>New foods with a serving weight are saved to your Food Database.</div>
-                </>}
-              </div>
-              );})()}
-
-              {/* Today's Timeline — chronological, grouped into meals (inferred by time), collapsible */}
-              {(()=>{const entries=(diet[dietDate]&&diet[dietDate].entries)||[];if(entries.length===0)return null;
-                const MEALS={Breakfast:{icon:"🍳",clr:"#F5B301"},Lunch:{icon:"🥗",clr:"#34C759"},Dinner:{icon:"🍽️",clr:"#5AA9FF"},Snack:{icon:"🍎",clr:"#FF6B6B"}};
-                const mealOf=t=>{const h=new Date(t||Date.now()).getHours();return h<11?"Breakfast":h<16?"Lunch":h<21?"Dinner":"Snack";};
-                const order=["Breakfast","Lunch","Dinner","Snack"];
-                const groups={};entries.forEach(e=>{const m=mealOf(e.t);(groups[m]=groups[m]||[]).push(e);});
-                return(<div style={{marginBottom:14}}>
-                  <div style={{...lbl,marginBottom:10}}>Today's Timeline</div>
-                  {order.filter(m=>groups[m]).map(meal=>{const items=groups[meal].slice().sort((a,b)=>(a.t||0)-(b.t||0));const cal=items.reduce((s,e)=>s+(e.calories||0),0);const mp=items.reduce((s,e)=>s+(e.protein||0),0);const open=timelineOpen[meal]!==false;const M=MEALS[meal];const firstT=items[0].t;return(
-                    <div key={meal} style={{...card,marginBottom:8,padding:0,overflow:"hidden"}}>
-                      <button onClick={()=>setTimelineOpen(p=>({...p,[meal]:open?false:true}))} style={{width:"100%",display:"flex",alignItems:"center",gap:11,padding:"13px 15px",background:"transparent",border:"none",cursor:"pointer",textAlign:"left",borderLeft:`3px solid ${M.clr}`}}>
-                        <span style={{fontSize:18,flexShrink:0}}>{M.icon}</span>
-                        <div style={{flex:1,minWidth:0}}>
-                          <div style={{fontSize:13,fontWeight:700,color:C.text}}>{meal} <span style={{fontSize:9,color:C.textDim,fontWeight:500,marginLeft:4}}>{items.length} item{items.length>1?"s":""}</span></div>
-                          <div style={{fontSize:9,color:C.textDim,fontFamily:FN.m,marginTop:2}}>{firstT?new Date(firstT).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}):""} · P{Math.round(mp)}g</div>
-                        </div>
-                        <span style={{fontSize:15,fontWeight:800,color:MACRO.calories.color,fontFamily:FN.m,flexShrink:0}}>{Math.round(cal)}<span style={{fontSize:8,color:C.textDim,marginLeft:2}}>cal</span></span>
-                        <span style={{fontSize:12,color:C.textDim,transform:open?"rotate(180deg)":"none",transition:"transform 0.2s ease",flexShrink:0}}>▾</span>
-                      </button>
-                      {open&&<div style={{padding:"0 15px 6px"}}>{items.map(e=>(
-                        <div key={e.id} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 0",borderTop:`1px solid ${C.hairline}`}}>
-                          <div style={{fontSize:8,color:C.textDim,fontFamily:FN.m,width:52,flexShrink:0}}>{e.t?new Date(e.t).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}):""}</div>
-                          <div style={{flex:1,minWidth:0}}>
-                            <div style={{fontSize:12,fontWeight:600,color:C.text,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{e.name}{e.grams?<span style={{fontSize:9,color:C.textDim,fontWeight:500,marginLeft:5}}>{e.grams}g</span>:""}</div>
-                            <div style={{display:"flex",gap:7,marginTop:2}}>{e.protein>0&&<span style={{fontSize:8,fontFamily:FN.m,color:MACRO.protein.color}}>P{Math.round(e.protein)}</span>}{e.carbs>0&&<span style={{fontSize:8,fontFamily:FN.m,color:MACRO.carbs.color}}>C{Math.round(e.carbs)}</span>}{e.fat>0&&<span style={{fontSize:8,fontFamily:FN.m,color:MACRO.fat.color}}>F{Math.round(e.fat)}</span>}</div>
-                          </div>
-                          <span style={{fontSize:13,fontWeight:700,color:MACRO.calories.color,fontFamily:FN.m,flexShrink:0}}>{Math.round(e.calories)}</span>
-                          <button onClick={()=>deleteDietEntry(e.id)} title="Remove" style={{background:"transparent",border:"none",color:C.textDim,cursor:"pointer",fontSize:16,lineHeight:1,padding:"2px 2px",flexShrink:0}}>×</button>
-                        </div>
-                      ))}</div>}
-                    </div>
-                  );})}
-                </div>);
-              })()}
-
-              {/* Goals editor */}
-              <div style={{...card,padding:0,overflow:"hidden"}}>
-                <button onClick={()=>setShowDietGoals(s=>!s)} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",background:"transparent",border:"none",cursor:"pointer",padding:"14px 16px",textAlign:"left"}}><span style={{fontSize:11,fontWeight:700,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.06em"}}>Daily Goals</span><span style={{fontSize:13,color:C.textDim,transform:showDietGoals?"rotate(180deg)":"none",transition:"transform 0.2s ease"}}>▾</span></button>
-                {showDietGoals&&<div style={{padding:"0 16px 16px"}}><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>{["calories","protein","carbs","fat","water"].map(k=>(<div key={k}><div style={{fontSize:9,color:C.textDim,fontWeight:600,textTransform:"uppercase",marginBottom:3}}>{MACRO[k].label} ({MACRO[k].unit}{k==="water"?" goal":""})</div><input type="number" value={dietGoals[k]} onChange={e=>setDietGoals(p=>({...p,[k]:parseFloat(e.target.value)||0}))} style={{...inp,textAlign:"center",fontFamily:FN.m,fontSize:12}}/></div>))}<div><div style={{fontSize:9,color:C.textDim,fontWeight:600,textTransform:"uppercase",marginBottom:3}}>Cup Size (oz)</div><input type="number" value={dietGoals.cupOz} onChange={e=>setDietGoals(p=>({...p,cupOz:Math.max(1,parseFloat(e.target.value)||1)}))} style={{...inp,textAlign:"center",fontFamily:FN.m,fontSize:12}}/></div></div></div>}
-              </div>
-
-              {/* Meal builder / editor modal */}
-              {mealBuilder&&(()=>{const t=mealBuilder.items.reduce((s,it)=>({cal:s.cal+(it.calories||0),p:s.p+(it.protein||0),c:s.c+(it.carbs||0),f:s.f+(it.fat||0)}),{cal:0,p:0,c:0,f:0});const q=mealSearch.trim().toLowerCase();const results=q?foodDB.filter(f=>f.name.toLowerCase().includes(q)||(f.tags||[]).some(x=>x.toLowerCase().includes(q))).slice(0,6):[];return(
-                <div onClick={()=>setMealBuilder(null)} style={{position:"fixed",inset:0,zIndex:300,background:"rgba(0,0,0,0.55)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
-                  <div onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:460,background:C.surface,borderRadius:"20px 20px 0 0",padding:"22px 20px 28px",maxHeight:"90vh",overflowY:"auto"}}>
-                    <div style={{...lbl,marginBottom:14}}>{mealBuilder.id?"Edit Meal":"Build a Meal"}</div>
-                    <input value={mealBuilder.name} onChange={e=>setMealBuilder(p=>({...p,name:e.target.value}))} placeholder="Meal name (e.g. Chicken Rice Bowl)" style={{...inp,width:"100%",marginBottom:14}}/>
-                    <div style={{position:"relative",marginBottom:8}}>
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={C.textDim} strokeWidth="2" strokeLinecap="round" style={{position:"absolute",left:11,top:"50%",transform:"translateY(-50%)"}}><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                      <input value={mealSearch} onChange={e=>setMealSearch(e.target.value)} placeholder="Add a food…" style={{...inp,width:"100%",paddingLeft:34}}/>
-                    </div>
-                    {results.length>0&&<div style={{marginBottom:12}}>{results.map(f=>(<button key={f.id} onClick={()=>{addFoodToMeal(f);setMealSearch("");}} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",background:C.surfaceDim,border:"none",borderRadius:8,padding:"9px 11px",marginBottom:5,cursor:"pointer",textAlign:"left"}}><span style={{fontSize:12,fontWeight:600,color:C.text}}>{f.name}</span><span style={{fontSize:9,color:C.textDim,fontFamily:FN.m}}>{typicalServing(f)}g · {Math.round(f.calories)} cal</span></button>))}</div>}
-                    {mealBuilder.items.length>0?<div style={{marginBottom:14}}>{mealBuilder.items.map((it,idx)=>(
-                      <div key={idx} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 0",borderTop:`1px solid ${C.hairline}`}}>
-                        <div style={{flex:1,minWidth:0}}><div style={{fontSize:12,fontWeight:600,color:C.text}}>{it.name}</div><div style={{fontSize:9,color:C.textDim,fontFamily:FN.m}}>{Math.round(it.calories)} cal · P{Math.round(it.protein)}</div></div>
-                        <input type="number" value={it.grams} onChange={e=>setMealItemGrams(idx,e.target.value)} style={{...inp,width:62,textAlign:"center",fontFamily:FN.m,fontSize:12,padding:"6px 4px"}}/>
-                        <span style={{fontSize:9,color:C.textDim}}>g</span>
-                        <button onClick={()=>removeMealItem(idx)} style={{background:"transparent",border:"none",color:C.textDim,cursor:"pointer",fontSize:15,padding:"0 2px"}}>×</button>
-                      </div>
-                    ))}<div style={{fontSize:11,fontFamily:FN.m,color:C.text,textAlign:"right",marginTop:8,fontWeight:700}}>Total: {Math.round(t.cal)} cal · P{Math.round(t.p)} C{Math.round(t.c)} F{Math.round(t.f)}</div></div>:<div style={{fontSize:11,color:C.textDim,fontStyle:"italic",fontFamily:FN.h,textAlign:"center",padding:"14px 0"}}>Search above to add foods to this meal.</div>}
-                    <div style={{display:"flex",gap:8}}><button onClick={()=>setMealBuilder(null)} style={{...btnG,flex:1}}>Cancel</button><button onClick={saveMeal} disabled={!mealBuilder.name.trim()||mealBuilder.items.length===0} style={{...btnB,flex:2,opacity:(!mealBuilder.name.trim()||mealBuilder.items.length===0)?0.4:1}}>Save Meal</button></div>
-                  </div>
-                </div>);
-              })()}
-              </>}
-
-              {dietSub==="trends"&&<>
-              {/* Section 3 — Nutrition Distribution (% of goal) */}
-              {totalMacroG>0&&<div style={{...card,marginBottom:14}}>
-                <div style={{...lbl,marginBottom:12}}>Nutrition Distribution</div>
-                {[{k:"protein",clr:MACRO.protein.color},{k:"carbs",clr:carbClr},{k:"fat",clr:MACRO.fat.color}].map(({k,clr})=>{const val=d[k]||0,goal=g[k]||1;const pct=Math.round(val/goal*100);return(
-                  <div key={k} style={{marginBottom:12}}>
-                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:5}}><span style={{fontSize:12,fontWeight:700,color:clr}}>{MACRO[k].label}</span><span style={{fontSize:11,fontFamily:FN.m,color:C.textDim}}>{Math.round(val)} / {goal}g <b style={{color:clr,fontWeight:800,marginLeft:4}}>{pct}%</b></span></div>
-                    <div style={{height:7,background:C.surfaceDim,borderRadius:4,overflow:"hidden"}}><div style={{height:"100%",width:`${Math.min(100,pct)}%`,background:clr,borderRadius:4,transition:"width 0.5s ease"}}/></div>
-                  </div>
-                );})}
-              </div>}
-
-              {/* Goal projection — where today is trending based on current pace */}
-              {isToday&&(()=>{const curCal=d.calories||0;if(curCal<=0)return null;const h=now.getHours()+now.getMinutes()/60;const frac=Math.max(0.15,Math.min(1,(h-7)/14));if(frac>=0.98)return null;const pj=k=>Math.round((d[k]||0)/frac);const over=pj("calories")>(g.calories||0);return(
-                <div style={{...card,marginBottom:14}}>
-                  <div style={{...lbl,marginBottom:3}}>Projected Finish</div>
-                  <div style={{fontSize:10,color:C.textDim,marginBottom:13}}>If you keep today's pace{over?" · trending over your goal":""}</div>
-                  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:8}}>
-                    {[["calories","Cal"],["protein","P"],["carbs","C"],["fat","F"]].map(([k,l2])=>(<div key={k} style={{textAlign:"center"}}><div style={{fontSize:20,fontWeight:800,color:k==="calories"&&over?C.red:MACRO[k].color,fontFamily:FN.m,lineHeight:1}}>{pj(k)}</div><div style={{fontSize:8,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.04em",marginTop:4}}>{l2}</div></div>))}
-                  </div>
-                </div>);
-              })()}
-
-              {/* This Week — averages, consistency, most-logged */}
-              {dietInsights.loggedCount>0&&<div style={{...card,marginBottom:14}}>
-                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14}}><span style={{...lbl,margin:0}}>This Week</span><span style={{fontSize:9,color:C.textDim,fontFamily:FN.m}}>{dietInsights.loggedCount} days logged</span></div>
-                <div style={{display:"flex",alignItems:"center",gap:16,marginBottom:16}}>
-                  <Ring value={dietInsights.consistency} goal={100} size={72} stroke={7} color={dietInsights.consistency>=80?C.greenBright:dietInsights.consistency>=50?(C.amber||"#E8A33D"):C.red}><div style={{fontSize:17,fontWeight:800,color:C.text,fontFamily:FN.m,lineHeight:1}}>{dietInsights.consistency}<span style={{fontSize:9}}>%</span></div></Ring>
-                  <div style={{flex:1}}>
-                    <div style={{fontSize:11,fontWeight:700,color:C.text,marginBottom:8}}>Consistency</div>
-                    {[["Protein goal",dietInsights.proteinHit,MACRO.protein.color],["Calories in range",dietInsights.calWithin,MACRO.calories.color],["Water goal",dietInsights.waterHit,MACRO.water.color]].map(([l2,v,clr])=>(<div key={l2} style={{display:"flex",justifyContent:"space-between",fontSize:10,marginBottom:4}}><span style={{color:C.textDim}}>{l2}</span><span style={{fontFamily:FN.m,fontWeight:700,color:clr}}>{v}/{dietInsights.loggedCount} days</span></div>))}
-                  </div>
-                </div>
-                <div style={{fontSize:9,color:C.textDim,fontWeight:700,textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:8}}>Daily Average</div>
-                <div style={{display:"flex",gap:6,marginBottom:12}}>{[["calories","Cal"],["protein","P"],["carbs","C"],["fat","F"],["water","Water"]].map(([k,l2])=>(<div key={k} style={{flex:1,background:C.surfaceDim,borderRadius:8,padding:"9px 2px",textAlign:"center"}}><div style={{fontSize:14,fontWeight:800,color:MACRO[k].color,fontFamily:FN.m,lineHeight:1}}>{dietInsights.avg[k]}</div><div style={{fontSize:7,color:C.textDim,textTransform:"uppercase",marginTop:3}}>{l2}</div></div>))}</div>
-                {dietInsights.mostLogged.length>0&&<div style={{fontSize:10,color:C.textDim,lineHeight:1.5}}>Most logged: {dietInsights.mostLogged.map(([nm,c])=>`${nm} (${c}×)`).join(" · ")}</div>}
-              </div>}
-
-              {/* Food trends — this month vs last */}
-              {foodTrends.length>0&&<div style={{...card,marginBottom:14}}>
-                <div style={{...lbl,marginBottom:12}}>Food Trends <span style={{fontSize:8,color:C.textDim,fontWeight:500,textTransform:"none",letterSpacing:0}}>vs last month</span></div>
-                {foodTrends.map(t=>(<div key={t.name} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"6px 0"}}><span style={{fontSize:12,color:C.text,fontWeight:600}}>{t.name}</span><span style={{fontSize:12,fontFamily:FN.m,fontWeight:800,color:t.pct>0?C.greenBright:C.red}}>{t.pct>0?"↑":"↓"} {Math.abs(t.pct)}%</span></div>))}
-              </div>}
-
-              {/* Smart suggestions — data-driven, non-judgmental */}
-              {isToday&&(()=>{const tips=[];const h=now.getHours();if(dietInsights.avg.protein>0&&h>=14&&(d.protein||0)<dietInsights.avg.protein*0.55)tips.push("You're a bit behind your usual protein for this time of day.");if((dietGoals.water||0)>0&&h>=15&&(d.water||0)<(dietGoals.water||64)*0.5)tips.push("You typically drink more water by now — a couple more cups keeps you on pace.");if(dietInsights.avg.calories>0&&h>=19&&(d.calories||0)<dietInsights.avg.calories*0.6)tips.push("You've eaten lighter than your weekly average today.");if(!tips.length)return null;return(
-                <div style={{...card,marginBottom:14,borderLeft:`3px solid ${C.accent}`}}>
-                  <div style={{...lbl,marginBottom:10}}>Suggestions</div>
-                  {tips.map((t,i)=>(<div key={i} style={{display:"flex",gap:8,marginBottom:i<tips.length-1?9:0,alignItems:"flex-start"}}><span style={{color:C.accent,fontSize:13,lineHeight:1.4}}>·</span><span style={{fontSize:12,color:C.textSec||C.text,lineHeight:1.5}}>{t}</span></div>))}
-                </div>);
-              })()}
-
-
-              </>}
-            </div>);
-          })()}
-          {/* ═══════════ SLEEP ═══════════ */}
           {gView==="sleep"&&(()=>{
             const sel=sleepFor(vDate);
             const b=SLEEP_BANDS.find(x=>sel!=null&&sel>=x.min&&sel<=x.max);
@@ -7640,7 +6369,7 @@ ${body}
             const best=all.length?Math.max(...all):null;
             const dist=SLEEP_BANDS.map(bd=>({...bd,n:all.filter(v=>v>=bd.min&&v<=bd.max).length}));
             return(<div>
-              {/* Scrolling day calendar — same as Diet / Workouts. Tap a day to view or edit it. */}
+              {/* Scrolling day calendar — same as Workouts. Tap a day to view or edit it. */}
               <div ref={sleepCalRef} className="hide-scroll" style={{display:"flex",gap:4,overflowX:"auto",padding:"4px 0",marginBottom:14}}>
                 {strip.map(d=>(
                   <div key={d.key} onClick={()=>setVDate(d.date)} style={{flex:"0 0 48px",textAlign:"center",padding:"6px 2px",borderRadius:8,cursor:"pointer",
@@ -7705,86 +6434,6 @@ ${body}
                 ))}
               </div>
             </div>);
-          })()}
-
-          {/* ═══════════ FOOD DATABASE ═══════════ */}
-          {showFoodDB&&(()=>{
-            const FOOD_ICONS={protein:"🥩",meat:"🥩",beef:"🥩",steak:"🥩",chicken:"🍗",turkey:"🍗",poultry:"🍗",fish:"🐟",salmon:"🐟",egg:"🥚",eggs:"🥚",dairy:"🥛",milk:"🥛",yogurt:"🥛",cheese:"🧀",fruit:"🍎",apple:"🍎",banana:"🍌",berry:"🫐",vegetable:"🥦",veggie:"🥦",broccoli:"🥦",salad:"🥗",carbs:"🍚",rice:"🍚",bread:"🍞",bagel:"🥯",pasta:"🍝",noodle:"🍝",potato:"🥔",oats:"🥣",oatmeal:"🥣",snack:"🍪",dessert:"🍰",sweet:"🍰",drink:"🥤","fast food":"🍔",burger:"🍔",supplement:"💊",shake:"🥤",coffee:"☕",nut:"🥜"};
-            const foodIcon=(f)=>{const hay=[...(f.tags||[]),f.name].join(" ").toLowerCase();for(const k in FOOD_ICONS){if(hay.includes(k))return FOOD_ICONS[k];}return null;};
-            const relDay=(ts)=>{if(!ts)return "—";const d=Math.floor((Date.now()-new Date(new Date(ts).toDateString()).getTime())/86400000);if(d<=0)return "Today";if(d===1)return "Yesterday";if(d<7)return `${d}d ago`;return fd(ts);};
-            const q=dbSearch.trim().toLowerCase();
-            let list=foodDB.filter(f=>!q||f.name.toLowerCase().includes(q)||(f.tags||[]).some(t=>t.toLowerCase().includes(q)));
-            if(dbSort==="favorites")list=list.filter(f=>favFoods.includes(f.id));
-            if(dbSort==="most")list=[...list].sort((a,b)=>(statFor(b.name)?.count||0)-(statFor(a.name)?.count||0));
-            else if(dbSort==="newest")list=[...list].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-            else list=[...list].sort((a,b)=>(statFor(b.name)?.last||0)-(statFor(a.name)?.last||0));
-            if(dbSort!=="favorites")list=[...list].sort((a,b)=>{const fa=favFoods.includes(a.id),fb=favFoods.includes(b.id);return fa===fb?0:fa?-1:1;});
-            return(<div onClick={e=>e.stopPropagation()} data-drawer style={{position:"fixed",inset:0,zIndex:500,background:C.bg,display:"flex",flexDirection:"column"}}>
-              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"16px 18px",borderBottom:`1px solid ${C.hairline}`,flexShrink:0}}>
-                <span style={{fontSize:16,fontWeight:800,fontFamily:FN.h,fontStyle:"italic",color:C.text}}>Food Database</span>
-                <button onClick={()=>setShowFoodDB(false)} style={{background:C.surfaceDim,border:`1px solid ${C.hairline}`,color:C.text,borderRadius:9,width:34,height:34,fontSize:18,cursor:"pointer",lineHeight:1}}>×</button>
-              </div>
-              <div style={{flex:1,overflowY:"auto",padding:"14px 16px 90px"}}><div>
-              <div style={{position:"relative",marginBottom:12}}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={C.textDim} strokeWidth="2" strokeLinecap="round" style={{position:"absolute",left:12,top:"50%",transform:"translateY(-50%)"}}><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                <input value={dbSearch} onChange={e=>setDbSearch(e.target.value)} placeholder="Search foods or tags…" style={{...inp,width:"100%",paddingLeft:36}}/>
-              </div>
-              <div style={{display:"flex",gap:5,marginBottom:14,overflowX:"auto"}} className="hide-scroll">{[{k:"recent",l:"Recent"},{k:"most",l:"Most Used"},{k:"newest",l:"Newest"},{k:"favorites",l:"Favorites"}].map(t=>{const on=dbSort===t.k;return(<button key={t.k} onClick={()=>setDbSort(t.k)} style={{flexShrink:0,padding:"7px 14px",borderRadius:20,border:`1px solid ${on?C.accent:C.hairline}`,background:on?C.accent:"transparent",color:on?C.btnText:C.textDim,fontSize:11,fontWeight:700,fontFamily:FN.b,cursor:"pointer",textTransform:"uppercase",letterSpacing:"0.04em"}}>{t.l}</button>);})}</div>
-              {list.length===0
-                ?<div style={{textAlign:"center",padding:30,color:C.textDim,fontFamily:FN.h,fontStyle:"italic",fontSize:13}}>{foodDB.length===0?"No saved foods yet. Log a food with a serving weight and it'll appear here.":q?`No foods match "${dbSearch}".`:"No favorites yet — tap the star on a food."}</div>
-                :list.map(f=>{const st=statFor(f.name);const fav=favFoods.includes(f.id);const icon=foodIcon(f);const pg=k=>f.grams>0?f[k]/f.grams:0;const histOpen=foodHistOpen===f.id;const pgOpen=perGramOpen===f.id;return(
-                  <div key={f.id} className="press" style={{...card,marginBottom:10,padding:"15px 16px"}}>
-                    {/* Header */}
-                    <div style={{display:"flex",alignItems:"flex-start",gap:11,marginBottom:12}}>
-                      <div style={{width:38,height:38,borderRadius:11,flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,background:icon?C.surfaceDim:`${C.accent}22`}}>{icon||<span style={{fontSize:14,fontWeight:800,color:C.accent}}>{f.name[0]?.toUpperCase()}</span>}</div>
-                      <div style={{flex:1,minWidth:0}}>
-                        <div style={{fontSize:16,fontWeight:700,color:C.text,lineHeight:1.2}}>{f.name}</div>
-                        {(f.tags||[]).length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:4,marginTop:5}}>{f.tags.map(t=><span key={t} style={{fontSize:8,fontWeight:700,color:C.accent,background:`${C.accent}18`,borderRadius:4,padding:"2px 6px",textTransform:"uppercase",letterSpacing:"0.03em"}}>{t}</span>)}</div>}
-                      </div>
-                      <button onClick={()=>toggleFav(f.id)} style={{background:"transparent",border:"none",cursor:"pointer",padding:2,flexShrink:0,lineHeight:1}}><svg width="17" height="17" viewBox="0 0 24 24" fill={fav?(C.gold||"#F5B301"):"none"} stroke={fav?(C.gold||"#F5B301"):C.textDim} strokeWidth="2" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>
-                    </div>
-                    {/* Dominant macros for the reference serving */}
-                    <div style={{display:"flex",gap:6,marginBottom:6}}>{[["calories","Cal"],["protein","Protein"],["carbs","Carbs"],["fat","Fat"]].map(([k,l2])=>(<div key={k} style={{flex:1,background:C.surfaceDim,borderRadius:9,padding:"10px 4px",textAlign:"center"}}><div style={{fontSize:17,fontWeight:800,color:MACRO[k].color,fontFamily:FN.m,lineHeight:1}}>{Math.round(f[k])}</div><div style={{fontSize:8,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.04em",marginTop:3}}>{l2}</div></div>))}</div>
-                    <div style={{fontSize:9,color:C.textDim,fontFamily:FN.m,textAlign:"center",marginBottom:12}}>per {f.grams}g reference serving</div>
-                    {/* Statistics (light) */}
-                    <div style={{display:"flex",flexWrap:"wrap",gap:"6px 14px",fontSize:10,color:C.textDim,paddingTop:10,borderTop:`1px solid ${C.hairline}`,marginBottom:2}}>
-                      <span>Last used <b style={{color:C.textFaint||C.textDim,fontWeight:600}}>{relDay(st?.last)}</b></span>
-                      <span>Logged <b style={{color:C.textFaint||C.textDim,fontWeight:600}}>{st?.count||0}×</b></span>
-                      <span>Avg <b style={{color:C.textFaint||C.textDim,fontWeight:600}}>{st?.avgServing||f.grams}g</b></span>
-                      <span>Largest <b style={{color:C.textFaint||C.textDim,fontWeight:600}}>{st?.gramsMax||f.grams}g</b></span>
-                      <span>Added <b style={{color:C.textFaint||C.textDim,fontWeight:600}}>{f.createdAt?fd(f.createdAt):"—"}</b></span>
-                    </div>
-                    {/* Collapsible: per-gram + history */}
-                    <div style={{display:"flex",gap:8,marginTop:10,marginBottom:pgOpen||histOpen?10:0}}>
-                      <button onClick={()=>setPerGramOpen(pgOpen?null:f.id)} style={{fontSize:9,fontWeight:700,color:C.textDim,background:"transparent",border:"none",cursor:"pointer",textTransform:"uppercase",letterSpacing:"0.05em",padding:0}}>{pgOpen?"▾":"▸"} Per-gram</button>
-                      <button onClick={()=>setFoodHistOpen(histOpen?null:f.id)} style={{fontSize:9,fontWeight:700,color:C.textDim,background:"transparent",border:"none",cursor:"pointer",textTransform:"uppercase",letterSpacing:"0.05em",padding:0}}>{histOpen?"▾":"▸"} History{st?` (${st.count})`:""}</button>
-                    </div>
-                    {pgOpen&&<div style={{display:"flex",gap:6,marginBottom:8}}>{[["calories","cal"],["protein","P"],["carbs","C"],["fat","F"]].map(([k,l2])=>(<div key={k} style={{flex:1,background:C.surfaceDim,borderRadius:8,padding:"7px 4px",textAlign:"center"}}><div style={{fontSize:12,fontWeight:700,color:MACRO[k].color,fontFamily:FN.m}}>{pg(k).toFixed(2)}</div><div style={{fontSize:7,color:C.textDim,textTransform:"uppercase",marginTop:1}}>{l2}/g</div></div>))}</div>}
-                    {histOpen&&<div style={{marginBottom:8}}>{st&&st.logs.length>0?st.logs.slice(0,8).map((lg,i)=>(<div key={i} style={{display:"flex",justifyContent:"space-between",fontSize:10,padding:"5px 0",borderBottom:i<Math.min(7,st.logs.length-1)?`1px solid ${C.hairline}`:"none"}}><span style={{color:C.textDim}}>{relDay(lg.t)}</span><span style={{fontFamily:FN.m,color:C.text}}>{lg.grams}g · {Math.round(lg.calories)} cal</span></div>)):<div style={{fontSize:10,color:C.textDim,fontStyle:"italic",padding:"4px 0"}}>No logs yet.</div>}</div>}
-                    {/* Buttons */}
-                    <div style={{display:"flex",gap:6,marginTop:10,paddingTop:10,borderTop:`1px solid ${C.hairline}`}}>
-                      <button onClick={()=>openEditFood(f)} style={{flex:1,fontSize:10,fontWeight:700,color:C.text,background:C.surfaceDim,border:"none",borderRadius:8,padding:"8px 0",cursor:"pointer",fontFamily:FN.b,textTransform:"uppercase",letterSpacing:"0.03em"}}>Edit</button>
-                      <button onClick={()=>duplicateFood(f)} style={{flex:1,fontSize:10,fontWeight:700,color:C.text,background:C.surfaceDim,border:"none",borderRadius:8,padding:"8px 0",cursor:"pointer",fontFamily:FN.b,textTransform:"uppercase",letterSpacing:"0.03em"}}>Duplicate</button>
-                      <button onClick={()=>deleteFood(f.id)} style={{flex:1,fontSize:10,fontWeight:700,color:C.red,background:"transparent",border:`1px solid ${C.hairline}`,borderRadius:8,padding:"8px 0",cursor:"pointer",fontFamily:FN.b,textTransform:"uppercase",letterSpacing:"0.03em"}}>Delete</button>
-                    </div>
-                  </div>
-                );})}
-
-              {/* Edit / Duplicate food modal */}
-              {editFood&&<div onClick={()=>setEditFood(null)} style={{position:"fixed",inset:0,zIndex:300,background:"rgba(0,0,0,0.55)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
-                <div onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:440,background:C.surface,borderRadius:"20px 20px 0 0",padding:"22px 20px 28px",maxHeight:"86vh",overflowY:"auto"}}>
-                  <div style={{...lbl,marginBottom:14}}>Edit Food</div>
-                  <div style={{fontSize:9,color:C.textDim,fontWeight:700,textTransform:"uppercase",marginBottom:3}}>Name</div>
-                  <input value={editFood.name} onChange={e=>setEditFood(p=>({...p,name:e.target.value}))} style={{...inp,width:"100%",marginBottom:12}}/>
-                  <div style={{fontSize:9,color:C.textDim,fontWeight:700,textTransform:"uppercase",marginBottom:3}}>Reference serving (g)</div>
-                  <input type="number" value={editFood.grams} onChange={e=>setEditFood(p=>({...p,grams:e.target.value}))} style={{...inp,width:"100%",fontFamily:FN.m,marginBottom:12}}/>
-                  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:12}}>{["calories","protein","carbs","fat"].map(k=>(<div key={k}><div style={{fontSize:9,color:MACRO[k].color,fontWeight:700,textTransform:"uppercase",marginBottom:3}}>{MACRO[k].label}</div><input type="number" value={editFood[k]} onChange={e=>setEditFood(p=>({...p,[k]:e.target.value}))} style={{...inp,width:"100%",textAlign:"center",fontFamily:FN.m}}/></div>))}</div>
-                  <div style={{fontSize:9,color:C.textDim,fontWeight:700,textTransform:"uppercase",marginBottom:3}}>Tags (comma-separated)</div>
-                  <input value={editFood.tagsStr} onChange={e=>setEditFood(p=>({...p,tagsStr:e.target.value}))} placeholder="protein, dinner, high protein" style={{...inp,width:"100%",marginBottom:18}}/>
-                  <div style={{display:"flex",gap:8}}><button onClick={()=>setEditFood(null)} style={{...btnG,flex:1}}>Cancel</button><button onClick={()=>saveEditFood(editFood)} style={{...btnB,flex:2}}>Save</button></div>
-                </div>
-              </div>}
-            </div></div></div>);
           })()}
 
           {gView==="progress"&&(()=>{
@@ -8393,17 +7042,6 @@ ${body}
           </button>
         </div>
 
-        {/* Diet feature — off by default. Data is preserved; this only shows/hides the tab. */}
-        <div style={{marginBottom:16,display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
-          <div style={{minWidth:0}}>
-            <div style={{fontSize:12,fontWeight:600,color:C.textDim}}>Diet & nutrition tracking</div>
-            <div style={{fontSize:10,color:C.textDim,opacity:0.7,marginTop:2,lineHeight:1.4}}>Adds the Diet tab back. Your logged food is kept whether this is on or off.</div>
-          </div>
-          <button onClick={()=>setDietEnabled(v=>!v)} style={{flexShrink:0,width:46,height:26,borderRadius:13,border:"none",background:dietEnabled?C.accent:C.hairline,position:"relative",cursor:"pointer",transition:"background 0.2s ease"}}>
-            <span style={{position:"absolute",top:3,left:dietEnabled?23:3,width:20,height:20,borderRadius:"50%",background:"#fff",transition:"left 0.2s ease",boxShadow:"0 1px 3px rgba(0,0,0,0.3)"}}/>
-          </button>
-        </div>
-
         {/* Sync status badge — off by default; flip on to watch the little sync indicator */}
         <div style={{marginBottom:16,display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
           <div style={{minWidth:0}}>
@@ -8550,7 +7188,7 @@ ${body}
         {exportStep===1&&<div>
           <div style={{fontSize:13,fontWeight:600,color:C.text,marginBottom:4}}>Which sections?</div>
           <div style={{fontSize:11,color:C.textDim,marginBottom:14}}>Select one or more to include.</div>
-          {[{k:"analytics",l:"Analytics",d:"Habit consistency, streaks, focus productivity"},{k:"goals",l:"Goals",d:"Weekly, monthly & measurable goal progress"},{k:"workouts",l:"Health · Workouts",d:"Sessions, volume, strength PRs, bodyweight"},{k:"nutrition",l:"Health · Nutrition",d:"Calorie & macro averages vs. goals"},{k:"budget",l:"Budget",d:"Net worth, cash flow, accounts, subscriptions"},{k:"journal",l:"Journal",d:"All written journal entries — date, title & body"}].map(s=>{const on=exportSections[s.k];return(
+          {[{k:"analytics",l:"Analytics",d:"Habit consistency, streaks, focus productivity"},{k:"goals",l:"Goals",d:"Weekly, monthly & measurable goal progress"},{k:"workouts",l:"Health · Workouts",d:"Sessions, volume, strength PRs, bodyweight"},{k:"budget",l:"Budget",d:"Net worth, cash flow, accounts, subscriptions"},{k:"journal",l:"Journal",d:"All written journal entries — date, title & body"}].map(s=>{const on=exportSections[s.k];return(
             <div key={s.k} onClick={()=>setExportSections(p=>({...p,[s.k]:!p[s.k]}))} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 14px",marginBottom:6,borderRadius:10,cursor:"pointer",background:on?C.accentSoft:C.surfaceDim,border:`1px solid ${on?C.accentMed:C.hairline}`}}>
               <div style={{width:20,height:20,borderRadius:5,border:`1.5px solid ${on?C.accent:C.textDim}`,background:on?C.accent:"transparent",display:"flex",alignItems:"center",justifyContent:"center",color:C.btnText,fontSize:11,fontWeight:800,flexShrink:0}}>{on&&"✓"}</div>
               <div style={{flex:1}}><div style={{fontSize:13,fontWeight:600,color:C.text}}>{s.l}</div><div style={{fontSize:10,color:C.textDim,marginTop:1}}>{s.d}</div></div>
