@@ -702,6 +702,12 @@ const careerStatusColor=s=>CAREER_STAGE_COLOR[careerStage(s)]||"#8993A2";
 const CAREER_ACTIVE_STAGES=["contacted","networking","applied","interview"];
 // Pipeline columns for the Master Sheet matrix (ordered as a funnel).
 const CAREER_STAGE_COLS=[{k:"new",l:"New"},{k:"contacted",l:"Contacted"},{k:"networking",l:"Network"},{k:"applied",l:"Applied"},{k:"interview",l:"Interview"},{k:"offer",l:"Offer"}];
+// Custom pipeline stages: a track's `statuses` array IS its pipeline. These drive BOTH the Master board
+// columns and the Tracks status dropdown, so editing one updates the other. Sentinel column for records
+// with no status (or a status removed from the list) so none ever disappear from the board.
+const UNSORTED="__unsorted__";
+const STAGE_PALETTE=["#8993A2","#0A84FF","#32ADE6","#FF9F0A","#AF52DE","#32D583","#FF2D55","#FFD60A","#64D2FF","#BF5AF2","#30D158","#5E5CE6"];
+const stageColorAt=i=>STAGE_PALETTE[((i%STAGE_PALETTE.length)+STAGE_PALETTE.length)%STAGE_PALETTE.length];
 const CAREER_METRICS=[
   {k:"opportunities",label:"Opportunities added"},
   {k:"contacted",label:"People contacted"},
@@ -1236,6 +1242,7 @@ export default function Dashboard(){
   const[careerView,setCareerView]=useState("overview"); // overview | tracks | goals
   const[careerTrackId,setCareerTrackId]=useState(null);  // selected track in Tracks view
   const[masterTrackId,setMasterTrackId]=useState(null);  // selected pipeline in Master Sheet
+  const[stageInput,setStageInput]=useState("");          // new-stage name buffer in the stage manager
   const[masterPickerOpen,setMasterPickerOpen]=useState(false); // pipeline selector dropdown
   const[careerExportFor,setCareerExportFor]=useState(null); // trackId whose export menu is open
   const[careerToast,setCareerToast]=useState("");         // transient confirmation pill
@@ -1851,6 +1858,15 @@ export default function Dashboard(){
   const careerSave=fn=>setCareer(prev=>{const next=fn(JSON.parse(JSON.stringify(prev)));return next;});
   const careerAddTrack=tpl=>{const id=uid();careerSave(c=>{c.tracks.push({id,name:tpl.name,icon:tpl.icon,statuses:[...tpl.statuses],columns:careerTemplateColumns(tpl),records:[],archived:false,createdAt:dk(now)});return c;});setCareerTrackId(id);return id;};
   const careerUpdTrack=(id,patch)=>careerSave(c=>{const t=c.tracks.find(x=>x.id===id);if(t)Object.assign(t,patch);return c;});
+  // Default track across the Career tab = "Non-Finance Track" when it exists, else the first active track.
+  const nonFinanceTrack=()=>career.tracks.find(t=>!t.archived&&/non[-\s]?finance/i.test(t.name||""))||null;
+  const defaultTrack=()=>nonFinanceTrack()||career.tracks.find(t=>!t.archived)||null;
+  // ── Custom pipeline stages (edit a track's `statuses`; migrate existing records so none orphan) ──
+  const stageStatusCol=t=>{const c=(t.columns||[]).find(x=>x.type==="status");return c?c.id:null;};
+  const careerAddStage=(trackId,name)=>{const nm=(name||"").trim();if(!nm)return;careerSave(c=>{const t=c.tracks.find(x=>x.id===trackId);if(t){t.statuses=t.statuses||[];if(!t.statuses.includes(nm))t.statuses.push(nm);}return c;});};
+  const careerRenameStage=(trackId,oldName,name)=>{const nm=(name||"").trim();if(!nm||nm===oldName)return;careerSave(c=>{const t=c.tracks.find(x=>x.id===trackId);if(!t)return c;t.statuses=(t.statuses||[]).map(s=>s===oldName?nm:s);const col=stageStatusCol(t);if(col)t.records.forEach(r=>{if((r.cells||{})[col]===oldName)r.cells[col]=nm;});return c;});};
+  const careerRemoveStage=(trackId,name)=>{careerSave(c=>{const t=c.tracks.find(x=>x.id===trackId);if(!t)return c;t.statuses=(t.statuses||[]).filter(s=>s!==name);const col=stageStatusCol(t);if(col)t.records.forEach(r=>{if((r.cells||{})[col]===name)r.cells[col]="";});return c;});};
+  const careerMoveStage=(trackId,idx,dir)=>{careerSave(c=>{const t=c.tracks.find(x=>x.id===trackId);if(!t)return c;const a=t.statuses||[];const j=idx+dir;if(j<0||j>=a.length)return c;[a[idx],a[j]]=[a[j],a[idx]];return c;});};
   // Targeted immutable updates (no full deep-clone) so typing directly into grid cells stays snappy.
   const careerAddRecord=trackId=>{const id=uid();setCareer(c=>({...c,tracks:c.tracks.map(t=>t.id!==trackId?t:{...t,records:[...t.records,{id,cells:{},createdAt:dk(now)}]})}));return id;};
   const careerUpdCell=(trackId,recId,colId,val)=>setCareer(c=>({...c,tracks:c.tracks.map(t=>t.id!==trackId?t:{...t,records:t.records.map(r=>r.id!==recId?r:{...r,cells:{...r.cells,[colId]:val}})})}));
@@ -1875,14 +1891,14 @@ export default function Dashboard(){
   const careerCopyForClaude=async t=>{const txt=careerExportText(t);let ok=false;try{await navigator.clipboard.writeText(txt);ok=true;}catch(e){try{const ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();ok=document.execCommand("copy");document.body.removeChild(ta);}catch(_){ok=false;}}
     toast(ok?"Copied — paste into Claude":"Copy failed");};
   // ── Pipeline drag-and-drop: move a card to a new stage → write a matching status ──
-  const statusForStage=(track,stage)=>{const s=(track.statuses||[]).find(x=>careerStage(x)===stage);if(s)return s;return({new:"Not Contacted",contacted:"Contacted",networking:"Networking",applied:"Applied",interview:"Interviewing",offer:"Offer"}[stage])||"";};
-  const careerSetStage=(track,recId,stage)=>{const sc=trackCols(track).status;if(!sc)return;careerUpdCell(track.id,recId,sc.id,statusForStage(track,stage));};
+  // Set a record's status to an EXACT stage string (empty string = Unsorted). Stages are fully custom per track.
+  const careerSetStage=(track,recId,statusStr)=>{const sc=trackCols(track).status;if(!sc)return;careerUpdCell(track.id,recId,sc.id,statusStr===UNSORTED?"":statusStr);};
   const startCardDrag=(e,r,col,mt)=>{
     if(e.button!==undefined&&e.button!==0)return;
     const sx=e.clientX,sy=e.clientY,el=e.currentTarget,rect=el.getBoundingClientRect();
-    dragInfo.current={recId:r.id,trackId:mt.id,fromStage:col.k,sx,sy,active:false,offX:sx-rect.left,offY:sy-rect.top,w:rect.width,card:{name:r.name,company:r.company,role:r.role,clr:CAREER_STAGE_COLOR[col.k]}};
+    dragInfo.current={recId:r.id,trackId:mt.id,fromStage:col.k,sx,sy,active:false,offX:sx-rect.left,offY:sy-rect.top,w:rect.width,card:{name:r.name,company:r.company,role:r.role,clr:col.color}};
     const timer=setTimeout(()=>{const di=dragInfo.current;if(!di)return;di.active=true;
-      const rects={};CAREER_STAGE_COLS.forEach(c=>{const ce=stageColRefs.current[c.k];if(ce)rects[c.k]=ce.getBoundingClientRect();});di.rects=rects;
+      const rects={};Object.keys(stageColRefs.current).forEach(k=>{const ce=stageColRefs.current[k];if(ce)rects[k]=ce.getBoundingClientRect();});di.rects=rects;
       setDragRec({...di.card,w:di.w});setDragPos({x:di.sx,y:di.sy});setBoardLock(true);
       try{document.body.style.overflow="hidden";}catch(_){}try{navigator.vibrate&&navigator.vibrate(12);}catch(_){}
     },230);
@@ -1894,7 +1910,7 @@ export default function Dashboard(){
       const sc=boardRef.current;if(sc){const br=sc.getBoundingClientRect();if(ev.clientX>br.right-42)sc.scrollLeft+=16;else if(ev.clientX<br.left+42)sc.scrollLeft-=16;}};
     const cleanup=()=>{clearTimeout(timer);window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",up);window.removeEventListener("pointercancel",up);
       const di=dragInfo.current;dragInfo.current=null;try{document.body.style.overflow="";}catch(_){}
-      if(di&&di.active){const tgt=hoverRef.current;if(tgt&&tgt!==di.fromStage){const tk=career.tracks.find(x=>x.id===di.trackId);if(tk){careerSetStage(tk,di.recId,tgt);toast("Moved to "+(CAREER_STAGE_COLS.find(c=>c.k===tgt)||{}).l);}}}
+      if(di&&di.active){const tgt=hoverRef.current;if(tgt&&tgt!==di.fromStage){const tk=career.tracks.find(x=>x.id===di.trackId);if(tk){careerSetStage(tk,di.recId,tgt);toast("Moved to "+(tgt===UNSORTED?"Unsorted":tgt));}}}
       hoverRef.current=null;setDragHover(null);setDragRec(null);setBoardLock(false);};
     const up=()=>{const di=dragInfo.current;
       if(di&&!di.active){clearTimeout(timer);window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",up);window.removeEventListener("pointercancel",up);dragInfo.current=null;setCareerModal({kind:"record",trackId:di.trackId,recId:di.recId});return;}
@@ -5712,27 +5728,38 @@ ${body}
                   <div style={{fontSize:12.5,color:C.textDim,lineHeight:1.55,marginBottom:16,maxWidth:300,marginLeft:"auto",marginRight:"auto"}}>The Master Sheet pulls everything from your Tracks into one live pipeline — who's responding, what's overdue, where you're gaining traction. Create a track to begin.</div>
                   <button onClick={()=>{setCareerView("tracks");setCareerModal({kind:"track-new"});}} style={{...btnB,padding:"12px 24px"}}>Create your first track</button>
                 </div>
-              ):(<>
-                {/* Compact KPI strip */}
+              ):(()=>{
+                // Selected pipeline (defaults to Non-Finance Track), its records, custom stages and per-track stats.
+                const mt=careerStats.activeTracks.find(t=>t.id===masterTrackId)||defaultTrack()||careerStats.activeTracks[0];
+                const mrecs=mt?normRecs(mt):[];
+                const todayMid=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime();
+                const mStage=r=>careerStage(r.status);
+                const kDue=mrecs.filter(r=>r.next&&pd(r.next).getTime()<=todayMid&&!["closed","offer"].includes(mStage(r))).length;
+                const kpis=[{l:"Opportunities",v:mrecs.length,c:C.text},{l:"Active",v:mrecs.filter(r=>CAREER_ACTIVE_STAGES.includes(mStage(r))).length,c:C.accent},{l:"Interviews",v:mrecs.filter(r=>mStage(r)==="interview").length,c:CAREER_STAGE_COLOR.interview},{l:"Offers",v:mrecs.filter(r=>mStage(r)==="offer").length,c:CAREER_STAGE_COLOR.offer},{l:"Due",v:kDue,c:kDue?C.red:C.textDim}];
+                const stageList=((mt&&mt.statuses)||[]).map((s,i)=>({k:s,label:s,color:stageColorAt(i)}));
+                const statusSet=new Set(stageList.map(s=>s.k));
+                const byStage={};stageList.forEach(s=>byStage[s.k]=[]);byStage[UNSORTED]=[];
+                mrecs.forEach(r=>{const key=(r.status&&statusSet.has(r.status))?r.status:UNSORTED;byStage[key].push(r);});
+                const cols=[...stageList];if(byStage[UNSORTED].length)cols.push({k:UNSORTED,label:"Unsorted",color:C.textDim});
+                const funnelData=stageList.map(s=>({name:s.label,count:byStage[s.k].length,color:s.color}));
+                return(<>
+                {/* Compact KPI strip — scoped to the selected pipeline */}
                 <div style={{display:"flex",marginBottom:18,border:`1px solid ${C.hairline}`,borderRadius:12,overflow:"hidden"}}>
-                  {[{l:"Opportunities",v:careerStats.opportunities,c:C.text},{l:"Active",v:careerStats.active,c:C.accent},{l:"Interviews",v:careerStats.interviews,c:CAREER_STAGE_COLOR.interview},{l:"Offers",v:careerStats.offers,c:CAREER_STAGE_COLOR.offer},{l:"Due",v:careerStats.followUpsDue.length,c:careerStats.followUpsDue.length?C.red:C.textDim}].map((s,i)=>(
+                  {kpis.map((s,i)=>(
                     <div key={s.l} style={{flex:1,minWidth:0,padding:"12px 4px",textAlign:"center",borderLeft:i?`1px solid ${C.hairline}`:"none"}}>
                       <div className="hero-num" style={{fontSize:22,color:s.c,lineHeight:1}}>{s.v}</div>
                       <div style={{fontSize:8.5,color:C.textDim,fontWeight:600,textTransform:"uppercase",letterSpacing:"0.02em",marginTop:4,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{s.l}</div>
                     </div>
                   ))}
                 </div>
-                {/* PIPELINE — contact cards grouped by stage, one track at a time (CRM board) */}
-                {(()=>{
-                  const mt=careerStats.activeTracks.find(t=>t.id===masterTrackId)||careerStats.activeTracks[0];
-                  const recs=mt?normRecs(mt):[];
-                  const byStage={};CAREER_STAGE_COLS.forEach(c=>byStage[c.k]=[]);
-                  recs.forEach(r=>{const g=careerStage(r.status);if(byStage[g])byStage[g].push(r);});
-                  return(<div style={{marginBottom:20}}>
+                {/* PIPELINE — contact cards grouped by custom stage, one track at a time (CRM board) */}
+                  <div style={{marginBottom:20}}>
                     {/* Header: label + top-right pipeline selector */}
                     <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,marginBottom:11}}>
                       <div style={{...secLbl,marginBottom:0}}>Pipeline</div>
-                      <div style={{position:"relative"}}>
+                      <div style={{display:"flex",alignItems:"center",gap:8}}>
+                        <button onClick={()=>{setStageInput("");setCareerModal({kind:"stages",trackId:mt.id});}} className="press" style={{display:"flex",alignItems:"center",gap:5,background:"transparent",border:`1px solid ${C.hairline}`,borderRadius:10,padding:"8px 11px",cursor:"pointer",color:C.textSec,fontSize:11.5,fontWeight:700,fontFamily:FN.b}}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>Stages</button>
+                        <div style={{position:"relative"}}>
                         <button onClick={()=>setMasterPickerOpen(o=>!o)} className="press" style={{display:"flex",alignItems:"center",gap:8,background:C.surfaceDim,border:`1px solid ${masterPickerOpen?C.accent:C.hairline}`,borderRadius:10,padding:"8px 12px",cursor:"pointer",color:C.text,fontSize:12.5,fontWeight:700,fontFamily:FN.b,maxWidth:200}}>
                           <span style={{flexShrink:0}}>{mt.icon}</span>
                           <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{mt.name}</span>
@@ -5744,16 +5771,18 @@ ${body}
                               <span style={{flexShrink:0}}>{t.icon}</span><span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t.name}</span><span style={{fontSize:11,color:C.textDim,fontFamily:FN.m}}>{t.records.length}</span>
                             </button>);})}
                           </div></>}
+                        </div>
                       </div>
                     </div>
                     {/* Board — stage columns spread across the width; cards scroll in on narrow screens.
                         Press-and-hold a card to drag it to another stage (drops rewrite the contact's status). */}
                     <div ref={boardRef} className="hide-scroll" style={{display:"flex",gap:10,overflowX:"auto",alignItems:"flex-start",paddingBottom:4,touchAction:boardLock?"none":"auto"}}>
-                      {CAREER_STAGE_COLS.map(col=>{const list=byStage[col.k]||[];const clr=CAREER_STAGE_COLOR[col.k];const isTarget=dragRec&&dragHover===col.k;const isSource=dragRec&&dragInfo.current&&dragInfo.current.fromStage===col.k;return(
-                        <div key={col.k} ref={el=>stageColRefs.current[col.k]=el} style={{flex:"1 0 152px",minWidth:152,maxWidth:300,borderRadius:12,padding:isTarget?"6px":0,margin:isTarget?"-6px":0,background:isTarget?clr+"14":"transparent",outline:isTarget?`2px dashed ${clr}`:"none",transition:"background 0.15s ease"}}>
+                      {cols.length===0&&<div style={{flex:1,textAlign:"center",padding:"24px 0",color:C.textDim,fontSize:12}}>No stages yet — tap <b style={{color:C.textSec}}>Stages</b> to add some.</div>}
+                      {cols.map(col=>{const list=byStage[col.k]||[];const clr=col.color;const isTarget=dragRec&&dragHover===col.k;return(
+                        <div key={col.k} ref={el=>{if(el)stageColRefs.current[col.k]=el;else delete stageColRefs.current[col.k];}} style={{flex:"1 0 152px",minWidth:152,maxWidth:300,borderRadius:12,padding:isTarget?"6px":0,margin:isTarget?"-6px":0,background:isTarget?clr+"14":"transparent",outline:isTarget?`2px dashed ${clr}`:"none",transition:"background 0.15s ease"}}>
                           <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:9,paddingBottom:7,borderBottom:`2px solid ${clr}`}}>
                             <span style={{width:7,height:7,borderRadius:"50%",background:clr,flexShrink:0}}/>
-                            <span style={{fontSize:10,fontWeight:800,color:C.text,textTransform:"uppercase",letterSpacing:"0.03em",whiteSpace:"nowrap"}}>{col.l}</span>
+                            <span style={{fontSize:10,fontWeight:800,color:C.text,textTransform:"uppercase",letterSpacing:"0.03em",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{col.label}</span>
                             <span style={{marginLeft:"auto",fontSize:11,fontWeight:800,fontFamily:FN.m,color:list.length?clr:C.textDim}}>{list.length}</span>
                           </div>
                           {list.length===0
@@ -5765,19 +5794,18 @@ ${body}
                               </div>);})}
                         </div>);})}
                     </div>
-                    <div style={{fontSize:10.5,color:C.textDim,marginTop:8,textAlign:"center"}}>Tap a card to open it · <b style={{color:C.textSec}}>press &amp; hold to drag</b> between stages · switch pipelines top-right</div>
-                  </div>);
-                })()}
+                    <div style={{fontSize:10.5,color:C.textDim,marginTop:8,textAlign:"center"}}>Tap a card to open it · <b style={{color:C.textSec}}>press &amp; hold to drag</b> between stages · edit stages top-right</div>
+                  </div>
                 {/* FUNNEL graph */}
                 <div style={{marginBottom:20}}>
                   <div style={secLbl}>Funnel</div>
                   <div style={{...card,padding:"14px 10px 4px"}}>
-                    <ResponsiveContainer width="100%" height={150}><BarChart data={stageTotals.map(c=>({name:c.l,count:c.count,k:c.k}))} margin={{top:16,right:6,left:-22,bottom:0}}>
+                    <ResponsiveContainer width="100%" height={150}><BarChart data={funnelData} margin={{top:16,right:6,left:-22,bottom:0}}>
                       <CartesianGrid stroke={C.hairline} strokeDasharray="2 5" vertical={false}/>
                       <XAxis dataKey="name" tick={{fill:C.textDim,fontSize:8}} axisLine={false} tickLine={false} interval={0}/>
                       <YAxis allowDecimals={false} domain={[0,"auto"]} tick={{fill:C.textDim,fontSize:9}} axisLine={false} tickLine={false} width={26}/>
                       <Tooltip content={<Tip/>}/>
-                      <Bar dataKey="count" radius={[4,4,0,0]} isAnimationActive={false}>{stageTotals.map((c,i)=><Cell key={i} fill={CAREER_STAGE_COLOR[c.k]}/>)}<LabelList dataKey="count" position="top" content={anLabel(stageTotals.length,"",C.textSec)}/></Bar>
+                      <Bar dataKey="count" radius={[4,4,0,0]} isAnimationActive={false}>{funnelData.map((c,i)=><Cell key={i} fill={c.color}/>)}<LabelList dataKey="count" position="top" content={anLabel(funnelData.length,"",C.textSec)}/></Bar>
                     </BarChart></ResponsiveContainer>
                   </div>
                 </div>
@@ -5796,7 +5824,7 @@ ${body}
                     ))}</div>
                   )}
                 </div>
-              </>)}
+              </>);})()}
             </div>);
           })()}
 
@@ -5812,7 +5840,7 @@ ${body}
                 <button onClick={()=>setCareerModal({kind:"track-new"})} style={{...btnB,padding:"12px 24px"}}>+ New Track</button>
               </div>
             );
-            const cur=career.tracks.find(t=>t.id===careerTrackId&&!t.archived)||activeTracks[0]||null;
+            const cur=career.tracks.find(t=>t.id===careerTrackId&&!t.archived)||defaultTrack()||activeTracks[0]||null;
             return(<div>
               {/* Track switcher */}
               <div className="hide-scroll" style={{display:"flex",gap:7,overflowX:"auto",marginBottom:14,paddingBottom:2}}>
@@ -5988,7 +6016,7 @@ ${body}
         </div>}
 
         {/* ═══ CAREER EDITOR MODAL ═══ */}
-        <Overlay open={!!careerModal} onClose={()=>setCareerModal(null)} wide={!!careerModal&&careerModal.kind==="record"} title={!careerModal?"":careerModal.kind==="track-new"?"New Track":careerModal.kind==="track-edit"?"Track Settings":careerModal.kind==="archived"?"Archived Tracks":careerModal.kind==="track-delete"?"Delete Track":careerModal.kind==="record"?"Opportunity":careerModal.kind==="goal"?(careerModal.mode==="edit"?"Edit Career Goal":"New Career Goal"):""}>
+        <Overlay open={!!careerModal} onClose={()=>setCareerModal(null)} wide={!!careerModal&&careerModal.kind==="record"} title={!careerModal?"":careerModal.kind==="track-new"?"New Track":careerModal.kind==="track-edit"?"Track Settings":careerModal.kind==="archived"?"Archived Tracks":careerModal.kind==="track-delete"?"Delete Track":careerModal.kind==="stages"?"Pipeline Stages":careerModal.kind==="record"?"Opportunity":careerModal.kind==="goal"?(careerModal.mode==="edit"?"Edit Career Goal":"New Career Goal"):""}>
           {careerModal&&(()=>{
             const lblMini={fontSize:10,fontWeight:700,color:C.textDim,textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:6};
             const m=careerModal, d=careerDraft;
@@ -6077,6 +6105,26 @@ ${body}
               </div>);
             }
             // ── Track settings + live column manager ──
+            // ── Pipeline stage manager — edits a track's statuses (shared with the Status dropdown); migrates records ──
+            if(m.kind==="stages"){const t=career.tracks.find(x=>x.id===m.trackId);if(!t)return(<div style={{fontSize:13,color:C.textDim}}>Track not found.</div>);const stages=t.statuses||[];const scol=stageStatusCol(t);const countOf=s=>scol?t.records.filter(r=>(r.cells||{})[scol]===s).length:0;return(<div>
+              <div style={{display:"flex",alignItems:"center",gap:9,marginBottom:12}}><span style={{fontSize:20}}>{t.icon}</span><span style={{fontSize:14,fontWeight:700,color:C.text}}>{t.name}</span></div>
+              <div style={{fontSize:12.5,color:C.textSec,lineHeight:1.55,marginBottom:16}}>These are the pipeline columns in the Master Tracker <b style={{color:C.text}}>and</b> the Status options for every contact in this track. Add, rename, reorder, or remove — changes apply everywhere and save automatically.</div>
+              {stages.length===0&&<div style={{fontSize:12,color:C.textDim,textAlign:"center",padding:"6px 0 14px"}}>No stages yet — add your first below.</div>}
+              {stages.map((s,i)=>(<div key={s+"|"+i} style={{display:"flex",gap:6,marginBottom:8,alignItems:"center"}}>
+                <span style={{width:11,height:11,borderRadius:"50%",background:stageColorAt(i),flexShrink:0}}/>
+                <input defaultValue={s} onBlur={e=>careerRenameStage(t.id,s,e.target.value)} onKeyDown={e=>{if(e.key==="Enter")e.target.blur();}} style={{...inp,flex:1,minWidth:0}}/>
+                <span title="contacts in this stage" style={{fontSize:10.5,color:C.textDim,fontFamily:FN.m,minWidth:16,textAlign:"center",flexShrink:0}}>{countOf(s)}</span>
+                <button onClick={()=>careerMoveStage(t.id,i,-1)} disabled={i===0} style={{...btnG,padding:"0 9px",opacity:i===0?0.35:1}}>↑</button>
+                <button onClick={()=>careerMoveStage(t.id,i,1)} disabled={i===stages.length-1} style={{...btnG,padding:"0 9px",opacity:i===stages.length-1?0.35:1}}>↓</button>
+                <button onClick={()=>careerRemoveStage(t.id,s)} title="Remove stage" style={{...btnG,padding:"0 11px",color:C.red}}>✕</button>
+              </div>))}
+              <div style={{display:"flex",gap:8,marginTop:12}}>
+                <input value={stageInput} onChange={e=>setStageInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&stageInput.trim()){careerAddStage(t.id,stageInput);setStageInput("");}}} placeholder="New stage name (e.g. Follow-up)" style={{...inp,flex:1}}/>
+                <button onClick={()=>{if(stageInput.trim()){careerAddStage(t.id,stageInput);setStageInput("");}}} disabled={!stageInput.trim()} style={{...btnB,padding:"0 18px",opacity:stageInput.trim()?1:0.4}}>Add</button>
+              </div>
+              <div style={{fontSize:10.5,color:C.textDim,marginTop:10,lineHeight:1.5}}>Removing a stage moves its contacts to <b style={{color:C.textSec}}>Unsorted</b> — it won't delete them. The number shows how many contacts sit in each stage.</div>
+              <button onClick={()=>setCareerModal(null)} className="press" style={{...btnB,width:"100%",marginTop:16}}>Done</button>
+            </div>);}
             if(m.kind==="track-edit"&&d){const set=p=>setCareerDraft(v=>({...v,...p}));const t=career.tracks.find(x=>x.id===m.trackId);if(!t)return null;return(<div>
               <div style={lblMini}>Track name</div>
               <div style={{display:"flex",gap:10,marginBottom:16}}>
@@ -6093,10 +6141,10 @@ ${body}
                 <button onClick={()=>careerDelColumn(t.id,col.id)} style={{...btnG,padding:"0 10px",color:C.red}}>✕</button>
               </div>))}
               <button onClick={()=>careerAddColumn(t.id)} style={{...btnG,width:"100%",fontSize:11,marginBottom:18}}>+ Add column</button>
-              <div style={lblMini}>Status options</div>
-              {d.statuses.map((s,i)=>(<div key={i} style={{display:"flex",gap:8,marginBottom:7,alignItems:"center"}}><span style={{width:10,height:10,borderRadius:"50%",background:careerStatusColor(s),flexShrink:0}}/><input value={s} onChange={e=>set({statuses:d.statuses.map((x,j)=>j===i?e.target.value:x)})} style={{...inp,flex:1}}/><button onClick={()=>set({statuses:d.statuses.filter((_,j)=>j!==i)})} style={{...btnG,padding:"0 14px",color:C.red}}>✕</button></div>))}
-              <button onClick={()=>set({statuses:[...d.statuses,""]})} style={{...btnG,width:"100%",fontSize:11,marginBottom:18}}>+ Add status</button>
-              <button onClick={()=>{careerUpdTrack(m.trackId,{name:d.name,icon:d.icon,statuses:d.statuses.filter(x=>x.trim())});setCareerModal(null);}} style={{...btnB,width:"100%"}}>Done</button>
+              <div style={lblMini}>Pipeline stages</div>
+              <div style={{fontSize:11,color:C.textDim,marginBottom:9,lineHeight:1.45}}>Stages are the Master Tracker columns and the Status options for every contact — managed in one place.</div>
+              <button onClick={()=>{careerUpdTrack(m.trackId,{name:d.name,icon:d.icon});setStageInput("");setCareerModal({kind:"stages",trackId:m.trackId});}} style={{...btnG,width:"100%",fontSize:12,marginBottom:18,display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>Manage pipeline stages →</button>
+              <button onClick={()=>{careerUpdTrack(m.trackId,{name:d.name,icon:d.icon});setCareerModal(null);}} style={{...btnB,width:"100%"}}>Done</button>
               <div style={{display:"flex",gap:8,marginTop:8}}>
                 <button onClick={()=>{careerUpdTrack(m.trackId,{archived:true});setCareerModal(null);}} style={{...btnG,flex:1}}>Archive</button>
                 <button onClick={()=>{if(d.confirmDel){careerDelTrack(m.trackId);setCareerModal(null);}else set({confirmDel:true});}} style={{...btnG,flex:1,color:C.red,borderColor:d.confirmDel?C.red:C.hairline,background:d.confirmDel?C.red+"14":C.surfaceHi,fontWeight:d.confirmDel?800:600}}>{d.confirmDel?"Tap to confirm delete":"Delete"}</button>
