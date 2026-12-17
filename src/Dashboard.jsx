@@ -1868,7 +1868,7 @@ export default function Dashboard(){
   const careerRemoveStage=(trackId,name)=>{careerSave(c=>{const t=c.tracks.find(x=>x.id===trackId);if(!t)return c;t.statuses=(t.statuses||[]).filter(s=>s!==name);const col=stageStatusCol(t);if(col)t.records.forEach(r=>{if((r.cells||{})[col]===name)r.cells[col]="";});return c;});};
   const careerMoveStage=(trackId,idx,dir)=>{careerSave(c=>{const t=c.tracks.find(x=>x.id===trackId);if(!t)return c;const a=t.statuses||[];const j=idx+dir;if(j<0||j>=a.length)return c;[a[idx],a[j]]=[a[j],a[idx]];return c;});};
   // Targeted immutable updates (no full deep-clone) so typing directly into grid cells stays snappy.
-  const careerAddRecord=trackId=>{const id=uid();setCareer(c=>({...c,tracks:c.tracks.map(t=>t.id!==trackId?t:{...t,records:[...t.records,{id,cells:{},createdAt:dk(now)}]})}));return id;};
+  const careerAddRecord=trackId=>{const id=uid();setCareer(c=>({...c,tracks:c.tracks.map(t=>{if(t.id!==trackId)return t;const sc=(t.columns||[]).find(x=>x.type==="status");const cells={};if(sc){const st=(t.statuses||[]).includes("Not Contacted")?"Not Contacted":((t.statuses||[])[0]||"");if(st)cells[sc.id]=st;}return{...t,records:[...t.records,{id,cells,createdAt:dk(now)}]};})}));return id;};
   const careerUpdCell=(trackId,recId,colId,val)=>setCareer(c=>({...c,tracks:c.tracks.map(t=>t.id!==trackId?t:{...t,records:t.records.map(r=>r.id!==recId?r:{...r,cells:{...r.cells,[colId]:val}})})}));
   const careerDelRecord=(trackId,recId)=>setCareer(c=>({...c,tracks:c.tracks.map(t=>t.id!==trackId?t:{...t,records:t.records.filter(r=>r.id!==recId)})}));
   // Permanently remove a whole track (distinct from Archive, which only hides it).
